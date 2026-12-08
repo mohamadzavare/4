@@ -2,6 +2,11 @@ package com.remy.kelaseman
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** یک کلاس که کاربر واردش شده یا ساخته — برای لیست «کلاس‌های من» در خانه. */
+data class RecentClass(val code: String, val title: String, val lastJoined: Long)
 
 /**
  * ذخیره‌سازی محلی: توکن نشست، نام کاربر و آدرس سرور.
@@ -32,13 +37,55 @@ class Prefs(context: Context) {
         sp.edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_DISPLAY_NAME).apply()
     }
 
+    /** کلاس‌های اخیری که واردشان شده — تازه‌ترین اول، حداکثر ۱۰ تا. */
+    var recentClasses: List<RecentClass>
+        get() {
+            val raw = sp.getString(KEY_RECENT_CLASSES, null) ?: return emptyList()
+            return try {
+                val arr = JSONArray(raw)
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    RecentClass(
+                        code = o.optString("code"),
+                        title = o.optString("title"),
+                        lastJoined = o.optLong("lastJoined"),
+                    )
+                }.filter { it.code.isNotBlank() }
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+        private set(v) {
+            val arr = JSONArray()
+            v.forEach {
+                arr.put(
+                    JSONObject().apply {
+                        put("code", it.code)
+                        put("title", it.title)
+                        put("lastJoined", it.lastJoined)
+                    },
+                )
+            }
+            sp.edit().putString(KEY_RECENT_CLASSES, arr.toString()).apply()
+        }
+
+    fun addRecentClass(code: String, title: String) {
+        val cleanCode = code.trim().uppercase()
+        if (cleanCode.isBlank()) return
+        val list = recentClasses.toMutableList()
+        list.removeAll { it.code.equals(cleanCode, ignoreCase = true) }
+        list.add(0, RecentClass(cleanCode, title.ifBlank { "کلاس $cleanCode" }, System.currentTimeMillis()))
+        recentClasses = list.take(10)
+    }
+
     companion object {
         private const val KEY_TOKEN = "token"
         private const val KEY_USERNAME = "username"
         private const val KEY_DISPLAY_NAME = "display_name"
         private const val KEY_SERVER_URL = "server_url"
+        private const val KEY_RECENT_CLASSES = "recent_classes"
 
         /** مقدار پیش‌فرض — جای نگه‌دارنده؛ کاربر باید آدرس سرور خودش را بگذارد. */
-        const val DEFAULT_SERVER_URL = "https://kelasa-man.go.altare.global"
+        const val DEFAULT_SERVER_URL = "https://vclass.go.altare.global"
     }
 }
