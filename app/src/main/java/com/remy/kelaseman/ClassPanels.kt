@@ -32,6 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -388,7 +392,7 @@ fun QuizPanel(session: ClassSession) {
             else Text("آزمونی فعال نیست.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             Text(
-                (if (quiz.mode == "poll") "📊 نظرسنجی: " else "📝 آزمون: ") + quiz.question,
+                (if (quiz.mode == "poll") "نظرسنجی: " else "آزمون: ") + quiz.question,
                 style = MaterialTheme.typography.titleMedium,
             )
             Spacer(Modifier.height(8.dp))
@@ -451,7 +455,7 @@ fun QuizPanel(session: ClassSession) {
                 }
             } else if (quiz.answered) {
                 Spacer(Modifier.height(8.dp))
-                Text("✅ پاسخت ثبت شد — منتظر اعلام نتیجه باش.")
+                Text("پاسخت ثبت شد — منتظر اعلام نتیجه باش.")
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -534,13 +538,13 @@ private fun QuizCreateForm(session: ClassSession) {
 
 // ---------- فایل‌ها ----------
 
-private fun fileIcon(name: String): String {
+private fun fileIcon(name: String): ImageVector {
     val lower = name.lowercase()
     return when {
-        lower.endsWith(".pdf") -> "📕"
+        lower.endsWith(".pdf") -> Icons.Filled.PictureAsPdf
         lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
-            lower.endsWith(".gif") || lower.endsWith(".webp") -> "🖼️"
-        else -> "📄"
+            lower.endsWith(".gif") || lower.endsWith(".webp") -> Icons.Filled.Image
+        else -> Icons.Filled.Description
     }
 }
 
@@ -587,9 +591,9 @@ fun FilesPanel(session: ClassSession) {
     ) {
         if (session.isTeacher) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { launcher.launch("*/*") }) { Text("📤 آپلود فایل") }
+                Button(onClick = { launcher.launch("*/*") }) { Text("آپلود فایل") }
                 OutlinedButton(onClick = { openUrl(context, session, session.attendanceUrl()) }) {
-                    Text("📋 حضور و غیاب (CSV)")
+                    Text("حضور و غیاب (CSV)")
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -607,7 +611,7 @@ fun FilesPanel(session: ClassSession) {
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(fileIcon(f.name), fontSize = 20.sp)
+                    Icon(fileIcon(f.name), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(
                         modifier = Modifier
                             .weight(1f)
