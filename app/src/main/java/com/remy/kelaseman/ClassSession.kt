@@ -67,6 +67,7 @@ class ClassSession(
     var onLeave: () -> Unit = {}
 
     private val appContext = context.applicationContext
+    private val prefs = Prefs(appContext)
     private val httpBase = serverUrl.trim().trimEnd('/')
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val httpClient = OkHttpClient.Builder()
@@ -284,6 +285,7 @@ class ClassSession(
                 presenters.clear()
                 presenters.add(msg.id)
                 phase = Phase.InRoom
+                prefs.addRecentClass(msg.code, msg.title)
                 enterRoom()
             }
             is Incoming.Joined -> {
@@ -305,6 +307,7 @@ class ClassSession(
                 msg.boardOps.forEach { board.applyJson(it) }
                 quiz = msg.quiz?.let { QuizState(it.id, it.question, it.options, it.mode) }
                 phase = Phase.InRoom
+                prefs.addRecentClass(msg.code, msg.title)
                 enterRoom()
             }
             is Incoming.Error -> {
@@ -357,10 +360,10 @@ class ClassSession(
             }
             is Incoming.FileShared -> {
                 if (files.none { it.url == msg.file.url }) files.add(msg.file)
-                notice = "📄 فایل جدید در کلاس به اشتراک گذاشته شد"
+                notice = "فایل جدید در کلاس به اشتراک گذاشته شد"
             }
             is Incoming.Quiz -> quiz = QuizState(msg.quiz.id, msg.quiz.question, msg.quiz.options, msg.quiz.mode)
-            is Incoming.QuizAck -> notice = "✅ پاسخت ثبت شد"
+            is Incoming.QuizAck -> notice = "پاسخت ثبت شد"
             is Incoming.QuizResults -> {
                 val q = quiz
                 if (q != null && q.id == msg.quizId) quiz = q.copy(counts = msg.counts, total = msg.total)
@@ -396,7 +399,7 @@ class ClassSession(
             }
             is Incoming.Promoted -> {
                 isViewer = false
-                notice = "🎥 حالا می‌توانی ویدیو بفرستی"
+                notice = "حالا می‌توانی ویدیو بفرستی"
                 upgradeToVideo()
             }
             is Incoming.MutedAll -> {
@@ -834,7 +837,7 @@ class ClassSession(
                 withContext(Dispatchers.Main) {
                     if (files.none { it.url == file.url }) files.add(file)
                     signaling?.send(SignalingMessages.file(file.toJson()))
-                    notice = "✅ فایل در کلاس به اشتراک گذاشته شد"
+                    notice = "فایل در کلاس به اشتراک گذاشته شد"
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { notice = e.message ?: "آپلود ناموفق بود" }
