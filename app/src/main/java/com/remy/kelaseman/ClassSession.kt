@@ -143,7 +143,9 @@ class ClassSession(
     private var rtc: RtcClient? = null
     private var pendingCreateTitle: String? = null
     private var pendingJoinCode: String? = initialCode
+    @Volatile
     private var alreadyLeft = false
+    @Volatile
     private var resourcesDisposed = false
     private var reactionCounter = 0L
 
@@ -926,13 +928,23 @@ class ClassSession(
     private fun doLeave() {
         if (alreadyLeft) return
         alreadyLeft = true
-        disposeResources()
+        // اول برگرد خانه تا UI قفل نشود؛ آزادسازی WebRTC (توقف دوربین، بستن
+        // PeerConnectionها، dispose فکتوری) ثانیه‌ها طول می‌کشد و اگر روی نخ
+        // اصلی انجام شود ANR می‌دهد («Kelas-e Man isn't responding»).
         onLeave()
+        disposeInBackground()
     }
 
-    private fun disposeResources() {
+    /** آزادسازی منابع روی نخ پس‌زمینه؛ فراخوانی از نخ اصلی امن است. */
+    private fun disposeInBackground() {
         if (resourcesDisposed) return
         resourcesDisposed = true
+        scope.launch(Dispatchers.Default) {
+            disposeResourcesNow()
+        }
+    }
+
+    private fun disposeResourcesNow() {
         try {
             signaling?.close()
         } catch (e: Exception) {
@@ -949,6 +961,6 @@ class ClassSession(
 
     /** موقع خروج صفحه از ترکیب — امن برای فراخوانی چندباره. */
     fun dispose() {
-        disposeResources()
+        disposeInBackground()
     }
 }
