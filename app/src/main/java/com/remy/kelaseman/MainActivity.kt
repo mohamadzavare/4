@@ -35,8 +35,39 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +116,59 @@ class MainActivity : ComponentActivity() {
  * نسخه‌ی نمایشی برنامه — با versionName در app/build.gradle.kts هماهنگ نگه دار.
  * (BuildConfig در اسکریپت بررسی محلی ساخته نمی‌شود، برای همین اینجا ثابت است.)
  */
-private const val APP_VERSION_NAME = "1.1.9"
+private const val APP_VERSION_NAME = "1.2.1"
+
+/** تنها ادمین برنامه: فقط mahdi می‌تواند آدرس سرور را عوض کند. */
+private const val ADMIN_USERNAME = "mahdi"
+
+/** پالت رنگی برنامه: لایت = مشکی به‌جای بنفش، دارک = نیلی/بنفش. */
+private data class AppPalette(
+    val isDark: Boolean,
+    val bg: Color,
+    val card: Color,
+    val text: Color,
+    val muted: Color,
+    val primary: Color,
+    val primary2: Color,
+    val fieldBg: Color,
+    val navBar: Color,
+    val indicator: Color,
+    val createCardBg: Color,
+)
+
+@Composable
+private fun rememberPalette(): AppPalette {
+    val dark = isSystemInDarkTheme()
+    return if (dark) {
+        AppPalette(
+            isDark = true,
+            bg = Color(0xFF0B1220),
+            card = Color(0xFF151F32),
+            text = Color.White,
+            muted = Color(0xFF9CA3AF),
+            primary = Color(0xFF818CF8),
+            primary2 = Color(0xFFA78BFA),
+            fieldBg = Color(0xFF1F2937),
+            navBar = Color(0xFF111827),
+            indicator = Color(0xFF1E293B),
+            createCardBg = Color(0xFF1E293B),
+        )
+    } else {
+        AppPalette(
+            isDark = false,
+            bg = Color(0xFFF6F7FB),
+            card = Color.White,
+            text = Color(0xFF111827),
+            muted = Color(0xFF6B7280),
+            primary = Color(0xFF111827),
+            primary2 = Color(0xFF374151),
+            fieldBg = Color(0xFFF1F3F9),
+            navBar = Color.White,
+            indicator = Color(0xFFE5E7EB),
+            createCardBg = Color(0xFFF1F3F9),
+        )
+    }
+}
 
 /**
  * اگر برنامه کرش کند، رد خطا را در crash-last.txt ذخیره می‌کند تا دفعه‌ی بعد
@@ -202,8 +285,32 @@ private fun KelasEManApp(prefs: Prefs) {
         }
     }
 
+    val palette = rememberPalette()
+    val isAdmin = username == ADMIN_USERNAME
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        MaterialTheme {
+        val dark = isSystemInDarkTheme()
+        val scheme = if (dark) darkColorScheme(
+            primary = Color(0xFF818CF8),
+            onPrimary = Color.White,
+            background = Color(0xFF0B1220),
+            surface = Color(0xFF111827),
+            onBackground = Color.White,
+            onSurface = Color.White,
+            surfaceVariant = Color(0xFF1F2937),
+            onSurfaceVariant = Color(0xFF9CA3AF),
+            error = Color(0xFFF87171),
+        ) else lightColorScheme(
+            primary = Color(0xFF111827),
+            onPrimary = Color.White,
+            background = Color(0xFFF6F7FB),
+            surface = Color.White,
+            onBackground = Color(0xFF111827),
+            onSurface = Color(0xFF111827),
+            surfaceVariant = Color(0xFFF1F3F9),
+            onSurfaceVariant = Color(0xFF6B7280),
+        )
+        MaterialTheme(colorScheme = scheme) {
             Surface(modifier = Modifier.fillMaxSize()) {
                 when (val s = screen) {
                     Screen.Loading -> Column(
@@ -217,34 +324,38 @@ private fun KelasEManApp(prefs: Prefs) {
                     }
 
                     Screen.Login -> AuthForm(
-                        title = "ورود به کلاسِ من",
+                        title = "خوش برگشتی",
+                        subtitle = "برای ادامه وارد حسابت شو",
                         submitLabel = "ورود",
                         showDisplayName = false,
-                        serverUrl = serverUrl,
-                        onServerUrlChange = { serverUrl = it },
+                        palette = palette,
                         error = error,
                         busy = busy,
                         onSubmit = { u, p, _ -> doLogin(u, p, serverUrl) },
                         onSwitch = { screen = Screen.Register },
-                        switchLabel = "حساب نداری؟ ثبت‌نام کن",
+                        switchPrefix = "حساب نداری؟ ",
+                        switchAction = "ثبت‌نام کن",
                     )
 
                     Screen.Register -> AuthForm(
-                        title = "ساختن حساب",
+                        title = "حساب بساز",
+                        subtitle = "نام و رمز عبورت را بنویس تا حسابت ساخته شود",
                         submitLabel = "ثبت‌نام",
                         showDisplayName = true,
-                        serverUrl = serverUrl,
-                        onServerUrlChange = { serverUrl = it },
+                        palette = palette,
                         error = error,
                         busy = busy,
                         onSubmit = { u, p, n -> doRegister(u, p, n, serverUrl) },
                         onSwitch = { screen = Screen.Login },
-                        switchLabel = "حساب داری؟ وارد شو",
+                        switchPrefix = "حساب داری؟ ",
+                        switchAction = "وارد شو",
                     )
 
                     Screen.Home -> HomeScreen(
                         displayName = displayName,
                         username = username,
+                        palette = palette,
+                        isAdmin = isAdmin,
                         serverUrl = serverUrl,
                         onServerUrlChange = { serverUrl = it },
                         onSaveServerUrl = { prefs.serverUrl = serverUrl },
@@ -282,127 +393,172 @@ private fun KelasEManApp(prefs: Prefs) {
 @Composable
 private fun AuthForm(
     title: String,
+    subtitle: String,
     submitLabel: String,
     showDisplayName: Boolean,
-    serverUrl: String,
-    onServerUrlChange: (String) -> Unit,
+    palette: AppPalette,
     error: String?,
     busy: Boolean,
     onSubmit: (String, String, String) -> Unit,
     onSwitch: () -> Unit,
-    switchLabel: String,
+    switchPrefix: String,
+    switchAction: String,
 ) {
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    var showPass by remember { mutableStateOf(false) }
+    // فیلدهای مینیمال طرح ج: فقط خط زیر، بدون کادر.
+    val fieldColors = TextFieldDefaults.colors(
+        focusedContainerColor = Color.Transparent,
+        unfocusedContainerColor = Color.Transparent,
+        disabledContainerColor = Color.Transparent,
+        focusedIndicatorColor = palette.primary,
+        unfocusedIndicatorColor = palette.muted.copy(alpha = 0.4f),
+        focusedTextColor = palette.text,
+        unfocusedTextColor = palette.text,
+        focusedPlaceholderColor = palette.muted,
+        unfocusedPlaceholderColor = palette.muted,
+        cursorColor = palette.primary,
+    )
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(if (palette.isDark) Color(0xFF0B1220) else Color.White)
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 48.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // سربرگ گرادیانی برند
+        Spacer(Modifier.height(40.dp))
+        // لوگو: مربع مشکی در لایت، مربع سفید در دارک.
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF4F46E5), Color(0xFF7C3AED), Color(0xFF9333EA)),
-                    ),
-                )
-                .padding(20.dp),
+                .size(96.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(if (palette.isDark) Color.White else Color(0xFF111827)),
+            contentAlignment = Alignment.Center,
         ) {
-            Column {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("ک", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "کلاسِ من",
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "کلاس آنلاین — ویدیو، تخته، آزمون و حضور و غیاب",
-                    color = Color.White.copy(alpha = 0.85f),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(4.dp))
-        Text("با نام کاربری و رمز عبورت وارد شو یا حساب بساز.", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            value = user,
-            onValueChange = { user = it },
-            label = { Text("نام کاربری (انگلیسی)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = pass,
-            onValueChange = { pass = it },
-            label = { Text("رمز عبور") },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (showDisplayName) {
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("نام نمایشی (مثلاً محمد محمدی)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+            Text(
+                "ک",
+                color = if (palette.isDark) Color(0xFF111827) else Color.White,
+                fontSize = 52.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = serverUrl,
-            onValueChange = onServerUrlChange,
-            label = { Text("آدرس سرور") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        Spacer(Modifier.height(36.dp))
+        Text(
+            title,
+            color = palette.text,
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(subtitle, color = palette.muted, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(40.dp))
+        if (showDisplayName) {
+            TextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = { Text("نام نمایشی (مثلاً محمد محمدی)") },
+                leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, tint = palette.muted) },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        TextField(
+            value = user,
+            onValueChange = { user = it },
+            placeholder = { Text("نام کاربری (انگلیسی)") },
+            leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, tint = palette.muted) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             singleLine = true,
+            colors = fieldColors,
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(
-            "⚠️ این آدرس باید آدرس سرور مستقرشده‌ی خودت باشد (مثلاً آدرس آلتار). مقدار پیش‌فرض فقط جای نگه‌دارنده است.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+        Spacer(Modifier.height(8.dp))
+        TextField(
+            value = pass,
+            onValueChange = { pass = it },
+            placeholder = { Text("رمز عبور") },
+            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, tint = palette.muted) },
+            trailingIcon = {
+                IconButton(onClick = { showPass = !showPass }) {
+                    Icon(
+                        if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (showPass) "پنهان کردن رمز" else "نمایش رمز",
+                        tint = palette.muted,
+                    )
+                }
+            },
+            visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
         )
         if (error != null) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
             Text(error, color = MaterialTheme.colorScheme.error)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(56.dp))
         Button(
             onClick = { onSubmit(user, pass, name) },
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (busy) "صبر کن…" else submitLabel) }
-        TextButton(onClick = onSwitch, modifier = Modifier.fillMaxWidth()) { Text(switchLabel) }
+            shape = RoundedCornerShape(28.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (palette.isDark) Color.White else Color(0xFF111827),
+                contentColor = if (palette.isDark) Color(0xFF111827) else Color.White,
+            ),
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+        ) { Text(if (busy) "صبر کن…" else submitLabel, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onSwitch, modifier = Modifier.fillMaxWidth()) {
+            Text(switchPrefix, color = palette.muted)
+            Text(switchAction, color = palette.primary, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "کلاسِ من • نسخه $APP_VERSION_NAME",
+            color = palette.muted.copy(alpha = 0.6f),
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
+private enum class HomeTab { Home, Classes }
+
+/** عددهای لاتین را فارسی می‌کند: 12 -> ۱۲ */
+private fun String.toFaDigits(): String =
+    map { ch -> if (ch in '0'..'9') ('۰' + (ch - '0')) else ch }.joinToString("")
+
+private fun formatLastJoined(millis: Long): String {
+    val now = System.currentTimeMillis()
+    val day = 24L * 60 * 60 * 1000
+    val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(millis))
+    val label = when {
+        millis > now - day -> "امروز"
+        millis > now - 2 * day -> "دیروز"
+        else -> SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(millis))
+    }
+    return "$label $time".toFaDigits()
+}
+
+private val recentColors = listOf(
+    Color(0xFF4F46E5),
+    Color(0xFF059669),
+    Color(0xFFD97706),
+    Color(0xFFDB2777),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(
     displayName: String?,
     username: String?,
+    palette: AppPalette,
+    isAdmin: Boolean,
     serverUrl: String,
     onServerUrlChange: (String) -> Unit,
     onSaveServerUrl: () -> Unit,
@@ -413,8 +569,15 @@ private fun HomeScreen(
     busy: Boolean,
 ) {
     val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
     var code by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf(HomeTab.Home) }
+    var showProfile by remember { mutableStateOf(false) }
+    var showMessages by remember { mutableStateOf(false) }
+    var showNotifications by remember { mutableStateOf(false) }
     var savedNote by remember { mutableStateOf(false) }
+    var recents by remember { mutableStateOf(prefs.recentClasses) }
     // گزارش آخرین کرش (اگر هست) تا بشود دید چرا برنامه پریده بود.
     val crashFile = remember { File(context.filesDir, "crash-last.txt") }
     var crashText by remember {
@@ -437,232 +600,332 @@ private fun HomeScreen(
             },
         )
     }
-    val navy = Color(0xFF111827)
-    val muted = Color(0xFF6B7280)
-    val indigo = Color(0xFF4F46E5)
-    val violet = Color(0xFF7C3AED)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFFF6F7FB)),
-    ) {
+    val navy = palette.text
+    val muted = palette.muted
+    val indigo = palette.primary
+    val violet = palette.primary2
+    val navColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = palette.primary,
+        selectedTextColor = palette.primary,
+        indicatorColor = palette.indicator,
+    )
+
+    val filtered = remember(search, recents) {
+        if (search.isBlank()) recents
+        else recents.filter {
+            it.title.contains(search, ignoreCase = true) ||
+                it.code.contains(search.trim().uppercase(), ignoreCase = true)
+        }
+    }
+
+    Scaffold(
+        containerColor = palette.bg,
+        bottomBar = {
+            NavigationBar(containerColor = palette.navBar) {
+                NavigationBarItem(
+                    selected = tab == HomeTab.Home,
+                    onClick = { tab = HomeTab.Home },
+                    icon = { Icon(Icons.Filled.Home, contentDescription = "خانه") },
+                    label = { Text("خانه") },
+                    colors = navColors,
+                )
+                NavigationBarItem(
+                    selected = tab == HomeTab.Classes,
+                    onClick = { tab = HomeTab.Classes },
+                    icon = { Icon(Icons.Filled.School, contentDescription = "کلاس‌ها") },
+                    label = { Text("کلاس‌ها") },
+                    colors = navColors,
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onCreate,
+                    icon = {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(indigo, violet))),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = "ساختن کلاس", tint = Color.White)
+                        }
+                    },
+                    label = null,
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = { showMessages = true },
+                    icon = { Icon(Icons.Filled.ChatBubble, contentDescription = "پیام‌ها") },
+                    label = { Text("پیام‌ها") },
+                    colors = navColors,
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = { showProfile = true },
+                    icon = { Icon(Icons.Filled.Person, contentDescription = "پروفایل") },
+                    label = { Text("پروفایل") },
+                    colors = navColors,
+                )
+            }
+        },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .padding(padding)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            // نوار بالای برنامه: نشان، نام، نسخه و خروج
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (tab == HomeTab.Home) {
+                // سربرگ: آواتار، سلام، زنگوله
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(indigo, violet))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            (displayName?.firstOrNull() ?: username?.firstOrNull() ?: 'ک')
+                                .uppercaseChar().toString(),
+                            color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "سلام، ${displayName ?: "دوست عزیز"}",
+                            color = navy, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            if (recents.isEmpty()) "هنوز کلاسی نداری — با کد وارد شو"
+                            else "${recents.size} کلاس در لیست توست".toFaDigits(),
+                            color = muted, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showNotifications = true },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White),
+                    ) {
+                        Icon(Icons.Filled.Notifications, contentDescription = "اعلان‌ها", tint = Color(0xFF4B5563))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+
+                // جستجو در کلاس‌ها
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("جستجو در کلاس‌ها…") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = muted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(18.dp))
+
+                // کلاس‌های من
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("کلاس‌های من", color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { tab = HomeTab.Classes }) {
+                        Text("همه", color = indigo, fontWeight = FontWeight.Bold)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = indigo, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (filtered.isEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = palette.card),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    ) {
+                        Text(
+                            if (search.isBlank()) "هنوز وارد هیچ کلاسی نشدی — کد کلاس را پایین بنویس."
+                            else "چیزی پیدا نشد.",
+                            color = muted, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(18.dp),
+                        )
+                    }
+                } else {
+                    filtered.take(2).forEachIndexed { i, recent ->
+                        RecentClassCard(
+                            recent = recent,
+                            color = recentColors[i % recentColors.size],
+                            showJoinButton = i == 0,
+                            onJoin = onJoin,
+                            palette = palette,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+
+                JoinCard(code = code, onCodeChange = { code = it }, onJoin = { onJoin(code) }, busy = busy, indigo = indigo, navy = navy, muted = muted, card = palette.card)
+                Spacer(Modifier.height(12.dp))
+                CreateCard(onCreate = onCreate, indigo = indigo, violet = violet, navy = navy, muted = muted, cardBg = palette.createCardBg)
+                if (error != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.height(16.dp))
+                DiagnosticCards(context, crashFile, crashText, onCrashCleared = { crashText = null }, mediaFile, mediaText, onMediaCleared = { mediaText = null })
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    "کلاسِ من • نسخه $APP_VERSION_NAME • بومی (WebRTC)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            } else {
+                // تب کلاس‌ها: لیست کامل + ورود + ساختن
+                Text("کلاس‌های من", color = navy, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (recents.isEmpty()) "هنوز کلاسی نداری" else "${recents.size} کلاس".toFaDigits(),
+                    color = muted, style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("جستجو در کلاس‌ها…") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = muted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
+                if (filtered.isEmpty()) {
+                    Text(
+                        if (search.isBlank()) "هنوز وارد هیچ کلاسی نشدی." else "چیزی پیدا نشد.",
+                        color = muted, style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    filtered.forEachIndexed { i, recent ->
+                        RecentClassCard(
+                            recent = recent,
+                            color = recentColors[i % recentColors.size],
+                            showJoinButton = false,
+                            onJoin = onJoin,
+                            palette = palette,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                JoinCard(code = code, onCodeChange = { code = it }, onJoin = { onJoin(code) }, busy = busy, indigo = indigo, navy = navy, muted = muted, card = palette.card)
+                Spacer(Modifier.height(12.dp))
+                CreateCard(onCreate = onCreate, indigo = indigo, violet = violet, navy = navy, muted = muted, cardBg = palette.createCardBg)
+                if (error != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+
+    if (showMessages) {
+        ModalBottomSheet(onDismissRequest = { showMessages = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 32.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.ChatBubble, contentDescription = null, tint = indigo)
+                    Spacer(Modifier.width(8.dp))
+                    Text("پیام‌ها", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "پیام‌ها داخل هر کلاس هستند. وارد یک کلاس شو تا چت آن را ببینی.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(20.dp))
+                Button(
+                    onClick = { showMessages = false; tab = HomeTab.Classes },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("رفتن به کلاس‌ها") }
+            }
+        }
+    }
+
+    if (showNotifications) {
+        ModalBottomSheet(onDismissRequest = { showNotifications = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 32.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = indigo)
+                    Spacer(Modifier.width(8.dp))
+                    Text("اعلان‌ها", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("اعلان جدیدی نیست.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+
+    if (showProfile) {
+        ModalBottomSheet(onDismissRequest = { showProfile = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(72.dp)
+                        .clip(CircleShape)
                         .background(Brush.linearGradient(listOf(indigo, violet))),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("ک", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("کلاسِ من", color = navy, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("کلاس آنلاین • رایگان", color = muted, style = MaterialTheme.typography.bodySmall)
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                ) {
-                    Text("نسخه $APP_VERSION_NAME", color = muted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                }
-                TextButton(onClick = onLogout) { Text("خروج", color = muted) }
-            }
-            Spacer(Modifier.height(18.dp))
-
-            // بنر سلام با امکانات
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF1E1B4B), indigo, violet)))
-                    .padding(22.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(150.dp)
-                        .align(Alignment.TopEnd)
-                        .background(Color.White.copy(alpha = 0.07f), CircleShape),
-                )
-                Column {
                     Text(
-                        "سلام، ${displayName ?: "دوست عزیز"} 👋",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
+                        (displayName?.firstOrNull() ?: username?.firstOrNull() ?: 'ک')
+                            .uppercaseChar().toString(),
+                        color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "@${username ?: "—"} • آماده‌ای؟ یه کلاس انتخاب کن.",
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FeaturePill("🎥 ویدیو زنده")
-                        FeaturePill("📋 تخته‌ی تعاملی")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FeaturePill("📝 آزمون")
-                        FeaturePill("✅ حضورغیاب")
-                    }
                 }
-            }
-            Spacer(Modifier.height(16.dp))
-
-            // کارت ورود با کد
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("🎯 ورود به کلاس", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = navy)
-                    Spacer(Modifier.height(4.dp))
-                    Text("کد ۶ حرفی کلاس را که معلم داده بنویس.", style = MaterialTheme.typography.bodySmall, color = muted)
-                    Spacer(Modifier.height(14.dp))
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
-                        placeholder = { Text("ABCDEF") },
-                        textStyle = TextStyle(
-                            fontSize = 22.sp,
-                            letterSpacing = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                        ),
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = { onJoin(code) },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = indigo),
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                    ) { Text("ورود به کلاس ✅", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-
-            // کارت ساختن کلاس
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFEEF2FF)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("👩‍🏫 معلمی؟ کلاس خودت را بساز", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = navy)
-                    Spacer(Modifier.height(4.dp))
-                    Text("عنوان کلاس را می‌نویسی، کد می‌گیری و لینکش را می‌فرستی.", style = MaterialTheme.typography.bodySmall, color = muted)
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = onCreate,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = violet),
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                    ) { Text("ساختن کلاس جدید 🚀", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-                }
-            }
-            if (error != null) {
                 Spacer(Modifier.height(12.dp))
-                Text(error, color = MaterialTheme.colorScheme.error)
-            }
-
-            // کارت گزارش کرش (فقط وقتی دفعه‌ی قبل برنامه پریده باشد)
-            if (crashText != null) {
-                Spacer(Modifier.height(16.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEE2E2)),
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("⚠️ برنامه دفعه‌ی قبل کرش کرد", fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
-                        Spacer(Modifier.height(6.dp))
+                Text(displayName ?: "دوست عزیز", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("@${username ?: "—"}", color = muted, style = MaterialTheme.typography.bodyMedium)
+                if (isAdmin) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.primary)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
                         Text(
-                            crashText!!.lines().take(6).joinToString("\n"),
+                            "مدیر",
+                            color = if (palette.isDark) Color(0xFF111827) else Color.White,
+                            fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF7F1D1D),
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Row {
-                            OutlinedButton(onClick = {
-                                copyToClipboard(context, crashText!!)
-                            }) { Text("کپی گزارش کامل") }
-                            Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = {
-                                try {
-                                    crashFile.delete()
-                                } catch (e: Exception) {
-                                }
-                                crashText = null
-                            }) { Text("پاک کردن") }
-                        }
                     }
                 }
-            }
-
-            // کارت گزارش رسانه (فقط وقتی موتور ویدیو/صدا راه نیفتاده باشد)
-            if (mediaText != null) {
                 Spacer(Modifier.height(16.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEE2E2)),
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("🎙️📷 ویدیو/صدا راه نیفتاد", fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            mediaText!!.lines().take(6).joinToString("\n"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF7F1D1D),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row {
-                            OutlinedButton(onClick = {
-                                copyToClipboard(context, mediaText!!)
-                            }) { Text("کپی گزارش کامل") }
-                            Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = {
-                                try {
-                                    mediaFile.delete()
-                                } catch (e: Exception) {
-                                }
-                                mediaText = null
-                            }) { Text("پاک کردن") }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-
-            // تنظیمات سرور
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("⚙️ تنظیمات سرور", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = navy)
-                    Spacer(Modifier.height(10.dp))
+                Text("نسخه $APP_VERSION_NAME", color = muted, style = MaterialTheme.typography.bodySmall)
+                if (isAdmin) {
+                    Spacer(Modifier.height(16.dp))
                     OutlinedTextField(
                         value = serverUrl,
                         onValueChange = { onServerUrlChange(it); savedNote = false },
@@ -672,12 +935,7 @@ private fun HomeScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        "کلاس از روی سرور خودت اجرا می‌شود؛ اگر این آدرس اشتباه باشد کلاس باز نمی‌شود.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = { onSaveServerUrl(); savedNote = true },
                         shape = RoundedCornerShape(16.dp),
@@ -685,31 +943,242 @@ private fun HomeScreen(
                     ) { Text("ذخیره‌ی آدرس سرور") }
                     if (savedNote) {
                         Spacer(Modifier.height(8.dp))
-                        Text("✓ ذخیره شد", color = indigo, fontWeight = FontWeight.Bold)
+                        Text("ذخیره شد", color = palette.primary, fontWeight = FontWeight.Bold)
                     }
                 }
+                Spacer(Modifier.height(20.dp))
+                OutlinedButton(
+                    onClick = onLogout,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("خروج از حساب")
+                }
             }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "کلاسِ من • نسخه $APP_VERSION_NAME • بومی (WebRTC)",
-                style = MaterialTheme.typography.bodySmall,
-                color = muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
 
+/** کارت یک کلاس اخیر: حرف اول عنوان، کد، آخرین ورود و دکمه‌ی ورود. */
 @Composable
-private fun FeaturePill(text: String) {
-    Box(
+private fun RecentClassCard(
+    recent: RecentClass,
+    color: Color,
+    showJoinButton: Boolean,
+    onJoin: (String) -> Unit,
+    palette: AppPalette,
+) {
+    val navy = palette.text
+    val muted = palette.muted
+    Card(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.18f))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onJoin(recent.code) },
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.card),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
-        Text(text, color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(color),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        recent.title.firstOrNull()?.toString() ?: "ک",
+                        color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(recent.title, color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.AccessTime, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "کد ${recent.code} • آخرین ورود: ${formatLastJoined(recent.lastJoined)}",
+                            color = muted, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            if (showJoinButton) {
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = { onJoin(recent.code) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) { Text("ورود به کلاس", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
     }
 }
+
+/** کارت ورود با کد کلاس. */
+@Composable
+private fun JoinCard(
+    code: String,
+    onCodeChange: (String) -> Unit,
+    onJoin: () -> Unit,
+    busy: Boolean,
+    indigo: Color,
+    navy: Color,
+    muted: Color,
+    card: Color,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = card),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Text("ورود به کلاس", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = navy)
+            Spacer(Modifier.height(4.dp))
+            Text("کد ۶ حرفی کلاس را که معلم داده بنویس.", style = MaterialTheme.typography.bodySmall, color = muted)
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = code,
+                onValueChange = { onCodeChange(it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6)) },
+                placeholder = { Text("ABCDEF") },
+                textStyle = TextStyle(
+                    fontSize = 22.sp,
+                    letterSpacing = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                ),
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onJoin,
+                enabled = !busy,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = indigo),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("ورود به کلاس", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** کارت ساختن کلاس جدید. */
+@Composable
+private fun CreateCard(
+    onCreate: () -> Unit,
+    indigo: Color,
+    violet: Color,
+    navy: Color,
+    muted: Color,
+    cardBg: Color,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Text("معلمی؟ کلاس خودت را بساز", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = navy)
+            Spacer(Modifier.height(4.dp))
+            Text("عنوان کلاس را می‌نویسی، کد می‌گیری و لینکش را می‌فرستی.", style = MaterialTheme.typography.bodySmall, color = muted)
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onCreate,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = violet),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("ساختن کلاس جدید", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** کارت‌های گزارش کرش و خطای رسانه — فقط وقتی گزارشی هست. */
+@Composable
+private fun DiagnosticCards(
+    context: Context,
+    crashFile: File,
+    crashText: String?,
+    onCrashCleared: () -> Unit,
+    mediaFile: File,
+    mediaText: String?,
+    onMediaCleared: () -> Unit,
+) {
+    if (crashText != null) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFEE2E2)),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFF991B1B))
+                    Spacer(Modifier.width(8.dp))
+                    Text("برنامه دفعه‌ی قبل کرش کرد", fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    crashText.lines().take(6).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF7F1D1D),
+                )
+                Spacer(Modifier.height(10.dp))
+                Row {
+                    OutlinedButton(onClick = { copyToClipboard(context, crashText) }) { Text("کپی گزارش کامل") }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = {
+                        try {
+                            crashFile.delete()
+                        } catch (e: Exception) {
+                        }
+                        onCrashCleared()
+                    }) { Text("پاک کردن") }
+                }
+            }
+        }
+    }
+    if (mediaText != null) {
+        Spacer(Modifier.height(16.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFEE2E2)),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Videocam, contentDescription = null, tint = Color(0xFF991B1B))
+                    Spacer(Modifier.width(8.dp))
+                    Text("ویدیو/صدا راه نیفتاد", fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    mediaText.lines().take(6).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF7F1D1D),
+                )
+                Spacer(Modifier.height(10.dp))
+                Row {
+                    OutlinedButton(onClick = { copyToClipboard(context, mediaText) }) { Text("کپی گزارش کامل") }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = {
+                        try {
+                            mediaFile.delete()
+                        } catch (e: Exception) {
+                        }
+                        onMediaCleared()
+                    }) { Text("پاک کردن") }
+                }
+            }
+        }
+    }
+}
+
+/** کارت تنظیمات سرور. */
