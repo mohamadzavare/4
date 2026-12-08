@@ -41,8 +41,11 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.AlertDialog
@@ -459,7 +462,7 @@ fun ClassRoomUi(session: ClassSession) {
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            "🎙️📷 میکروفن و دوربین خاموش‌اند",
+                            "میکروفن و دوربین خاموش‌اند",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                         )
@@ -497,7 +500,7 @@ fun ClassRoomUi(session: ClassSession) {
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            "⚠️ موتور ویدیو/صدا راه نیفتاد",
+                            "موتور ویدیو/صدا راه نیفتاد",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                         )
@@ -696,14 +699,14 @@ fun ClassRoomUi(session: ClassSession) {
                         active = panel == Panel.Quiz,
                         onClick = { panel = Panel.Quiz },
                     ) {
-                        Text("📝", fontSize = 16.sp)
+                        Icon(Icons.Filled.Quiz, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     ToolChip(
                         label = "فایل‌ها",
                         active = panel == Panel.Files,
                         onClick = { panel = Panel.Files },
                     ) {
-                        Text("📄", fontSize = 16.sp)
+                        Icon(Icons.Filled.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     if (session.isTeacher) {
                         ToolChip(
@@ -711,7 +714,7 @@ fun ClassRoomUi(session: ClassSession) {
                             active = panel == Panel.Groups,
                             onClick = { panel = Panel.Groups },
                         ) {
-                            Text("👥", fontSize = 16.sp)
+                            Icon(Icons.Filled.Group, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         }
                     }
                     for (emoji in listOf("👍", "❤️", "👏")) {
@@ -901,7 +904,7 @@ fun CreateClassForm(session: ClassSession, onBack: () -> Unit) {
         Button(
             onClick = { session.createClass(title) },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("ساختن کلاس 🚀") }
+        ) { Text("ساختن کلاس") }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("بازگشت") }
         if (session.error != null) {
