@@ -134,6 +134,8 @@ private data class TileInfo(
     val track: VideoTrack?,
     val mirror: Boolean,
     val avatar: Bitmap? = null,
+    /** وضعیت اتصال ویدیو وقتی ترک نیست — برای اینکه به‌جای آواتارِ ساکت، علت دیده شود. */
+    val connectionStatus: String? = null,
 )
 
 /** نمایش ترک ویدیوی WebRTC داخل Compose — renderer مال همین کامپوزبل است. */
@@ -198,33 +200,47 @@ private fun VideoTile(
         if (info.track != null && info.videoEnabled && eglContext != null) {
             RtcVideoView(eglContext, info.track, info.mirror, Modifier.fillMaxSize())
         } else {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (info.isViewer) {
-                    Text("👁️", fontSize = 44.sp)
-                } else if (info.avatar != null) {
-                    Image(
-                        bitmap = info.avatar.asImageBitmap(),
-                        contentDescription = "عکس ${info.name}",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(32.dp)),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(32.dp))
-                            .background(Brush.linearGradient(gradient)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = info.name.firstOrNull()?.toString() ?: "؟",
-                            fontSize = 30.sp,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (info.isViewer) {
+                        Text("👁️", fontSize = 44.sp)
+                    } else if (info.avatar != null) {
+                        Image(
+                            bitmap = info.avatar.asImageBitmap(),
+                            contentDescription = "عکس ${info.name}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(32.dp)),
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(32.dp))
+                                .background(Brush.linearGradient(gradient)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = info.name.firstOrNull()?.toString() ?: "؟",
+                                fontSize = 30.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
+                }
+                if (info.connectionStatus != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = info.connectionStatus,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 12.sp,
+                    )
                 }
             }
         }
@@ -374,6 +390,15 @@ fun ClassRoomUi(session: ClassSession) {
         avatar = session.avatarBitmaps[session.myUsername] ?: session.myLocalAvatar,
     )
     val peerTiles = session.sameGroupParticipants.map { p ->
+        val peerTrack = session.remoteVideoTracks[p.id]
+        val ice = session.iceStates[p.id]
+        val status = when {
+            peerTrack != null -> null
+            ice == "CONNECTED" || ice == "COMPLETED" -> "متصل شد ولی ویدیو نرسید"
+            ice == "FAILED" -> "اتصال ویدیو ناموفق"
+            ice == "DISCONNECTED" -> "اتصال ویدیو قطع شد"
+            else -> "در حال اتصال ویدیو…"
+        }
         TileInfo(
             id = p.id,
             name = p.name,
@@ -383,9 +408,10 @@ fun ClassRoomUi(session: ClassSession) {
             videoEnabled = p.video,
             audioEnabled = p.audio,
             handRaised = p.hand,
-            track = session.remoteVideoTracks[p.id],
+            track = peerTrack,
             mirror = false,
             avatar = session.avatarBitmaps[p.username],
+            connectionStatus = status,
         )
     }
     val tiles = listOf(meTile) + peerTiles
