@@ -5,12 +5,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.ChatBubble
@@ -53,6 +56,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -82,6 +86,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -112,6 +118,7 @@ enum class Panel(val title: String) {
     Board("تخته"),
     Quiz("آزمون"),
     Files("فایل‌ها"),
+    Assignments("تکالیف"),
     Groups("گروه‌ها"),
 }
 
@@ -126,6 +133,7 @@ private data class TileInfo(
     val handRaised: Boolean,
     val track: VideoTrack?,
     val mirror: Boolean,
+    val avatar: Bitmap? = null,
 )
 
 /** نمایش ترک ویدیوی WebRTC داخل Compose — renderer مال همین کامپوزبل است. */
@@ -193,6 +201,15 @@ private fun VideoTile(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (info.isViewer) {
                     Text("👁️", fontSize = 44.sp)
+                } else if (info.avatar != null) {
+                    Image(
+                        bitmap = info.avatar.asImageBitmap(),
+                        contentDescription = "عکس ${info.name}",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(32.dp)),
+                    )
                 } else {
                     Box(
                         modifier = Modifier
@@ -354,6 +371,7 @@ fun ClassRoomUi(session: ClassSession) {
         handRaised = session.handRaised,
         track = session.localVideoTrack,
         mirror = session.isFrontCamera,
+        avatar = session.avatarBitmaps[session.myUsername] ?: session.myLocalAvatar,
     )
     val peerTiles = session.sameGroupParticipants.map { p ->
         TileInfo(
@@ -367,6 +385,7 @@ fun ClassRoomUi(session: ClassSession) {
             handRaised = p.hand,
             track = session.remoteVideoTracks[p.id],
             mirror = false,
+            avatar = session.avatarBitmaps[p.username],
         )
     }
     val tiles = listOf(meTile) + peerTiles
@@ -709,6 +728,13 @@ fun ClassRoomUi(session: ClassSession) {
                     ) {
                         Icon(Icons.Filled.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
+                    ToolChip(
+                        label = "تکالیف",
+                        active = panel == Panel.Assignments,
+                        onClick = { panel = Panel.Assignments },
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
                     if (session.isTeacher) {
                         ToolChip(
                             label = "گروه‌ها",
@@ -768,6 +794,7 @@ fun ClassRoomUi(session: ClassSession) {
                         Panel.Board -> BoardPanel(session)
                         Panel.Quiz -> QuizPanel(session)
                         Panel.Files -> FilesPanel(session)
+                        Panel.Assignments -> AssignmentsPanel(session)
                         Panel.Groups -> GroupsPanel(session)
                     }
                 }
@@ -869,6 +896,9 @@ private fun openAppSettings(context: Context) {
 @Composable
 fun CreateClassForm(session: ClassSession, onBack: () -> Unit) {
     var title by remember { mutableStateOf("") }
+    var waitingRoom by remember { mutableStateOf(false) }
+    var scheduleLater by remember { mutableStateOf(false) }
+    var startsAt by remember { mutableStateOf<Long?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -901,16 +931,95 @@ fun CreateClassForm(session: ClassSession, onBack: () -> Unit) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = { session.createClass(title) },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("ساختن کلاس") }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("بازگشت") }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = waitingRoom, onCheckedChange = { waitingRoom = it })
+            Text("اتاق انتظار — ورود شاگردها با تایید من", modifier = Modifier.weight(1f))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = scheduleLater,
+                onCheckedChange = {
+                    scheduleLater = it
+                    if (it && startsAt == null) startsAt = defaultScheduleTime()
+                },
+            )
+            Text("زمان‌بندی برای بعد", modifier = Modifier.weight(1f))
+        }
+        if (scheduleLater) {
+            Spacer(Modifier.height(8.dp))
+            Text("زمان شروع کلاس", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(4.dp))
+            DateTimePickerRow(value = startsAt, onChange = { startsAt = it })
+        }
+        Spacer(Modifier.height(16.dp))
+        if (session.scheduleDone) {
+            Text(
+                session.scheduleMessage ?: "کلاس زمان‌بندی شد",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("بازگشت به خانه") }
+        } else {
+            Button(
+                onClick = {
+                    if (scheduleLater) {
+                        val t = title.ifBlank { "کلاس من" }
+                        val at = startsAt
+                        if (at == null) {
+                            session.setScheduleError("زمان شروع را انتخاب کن")
+                            return@Button
+                        }
+                        session.scheduleClass(t, at)
+                    } else {
+                        session.createClass(title, waitingRoom)
+                    }
+                },
+                enabled = !session.scheduling,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (session.scheduling) "در حال زمان‌بندی…" else if (scheduleLater) "زمان‌بندی کلاس" else "ساختن کلاس") }
+            if (session.scheduleMessage != null && !session.scheduleDone) {
+                Spacer(Modifier.height(8.dp))
+                Text(session.scheduleMessage!!, color = MaterialTheme.colorScheme.error)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("بازگشت") }
+        }
         if (session.error != null) {
             Spacer(Modifier.height(12.dp))
             Text(session.error!!, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+/** صفحه‌ی «در انتظار تایید معلم» — وقتی کلاس اتاق انتظار دارد. */
+@Composable
+fun WaitingScreen(session: ClassSession) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        CircularProgressIndicator()
+        Spacer(Modifier.height(16.dp))
+        Text("در انتظار تایید معلم…", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "معلم کلاس باید ورودت را تایید کند؛ کمی صبر کن.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(24.dp))
+        OutlinedButton(onClick = { session.cancelWaiting() }, modifier = Modifier.fillMaxWidth()) {
+            Text("لغو و بازگشت به خانه")
         }
     }
 }
