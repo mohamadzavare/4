@@ -44,6 +44,7 @@ fun ClassScreen(
     when (session.phase) {
         Phase.CreateForm -> CreateClassForm(session, onBack = onLeave)
         Phase.Connecting -> ConnectingScreen()
+        Phase.Waiting -> WaitingScreen(session)
         Phase.Error -> ClassErrorScreen(session, joinCode = code, onBack = onLeave)
         Phase.InRoom -> ClassRoomUi(session)
     }
