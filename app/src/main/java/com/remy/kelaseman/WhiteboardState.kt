@@ -151,7 +151,7 @@ fun parseBoardColor(hex: String): Color {
 }
 
 /** رنگ‌های پیش‌فرض قلم — مثل وب. */
-val BOARD_COLORS = listOf("#e11d48", "#1d4ed8", "#059669", "#d97706", "#7c3aed", "#111827")
+val BOARD_COLORS = listOf("#e11d48", "#059669", "#d97706", "#ea580c", "#6b7280", "#111827")
 
 class WhiteboardState {
     val ops = mutableStateListOf<BoardOp>()
