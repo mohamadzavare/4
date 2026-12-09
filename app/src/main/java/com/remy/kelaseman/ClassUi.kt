@@ -602,6 +602,19 @@ fun ClassRoomUi(session: ClassSession) {
                         Box(modifier = Modifier.weight(1f).padding(12.dp)) {
                             VideoTile(tiles[0], session.eglContext, fill = true)
                         }
+                    } else if (tiles.size == 2) {
+                        // دو نفره: کاشی‌ها روی هم، هر کدام نصف صفحه — کنار هم کوچک می‌شدند.
+                        Column(
+                            modifier = Modifier.weight(1f).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                VideoTile(tiles[0], session.eglContext, fill = true)
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                VideoTile(tiles[1], session.eglContext, fill = true)
+                            }
+                        }
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(cols),
