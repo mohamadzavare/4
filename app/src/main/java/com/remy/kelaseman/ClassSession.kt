@@ -124,6 +124,8 @@ class ClassSession(
     var localVideoTrack by mutableStateOf<VideoTrack?>(null)
         private set
     val remoteVideoTracks = mutableStateMapOf<String, VideoTrack?>()
+    // آخرین وضعیت اتصال ICE هر همتا — برای تشخیص علت نیامدن ویدیوی دوردست.
+    val iceStates = mutableStateMapOf<String, String>()
     var screenVideoTrack by mutableStateOf<VideoTrack?>(null)
         private set
     var screenSharerId by mutableStateOf<String?>(null)
@@ -294,6 +296,22 @@ class ClassSession(
 
         override fun onCameraFacingChanged(isFront: Boolean) {
             isFrontCamera = isFront
+        }
+
+        override fun onIceState(peerKey: String, state: org.webrtc.PeerConnection.IceConnectionState) {
+            val peerId = peerKey.removePrefix("screen-")
+            iceStates[peerId] = state.name
+            if (state == org.webrtc.PeerConnection.IceConnectionState.FAILED ||
+                state == org.webrtc.PeerConnection.IceConnectionState.DISCONNECTED
+            ) {
+                val name = participants.firstOrNull { it.id == peerId }?.name ?: peerId
+                try {
+                    val f = File(appContext.filesDir, "media-last.txt")
+                    f.appendText("\nICE $state با $name ($peerId)")
+                } catch (ignored: Exception) {
+                }
+                if (phase == Phase.InRoom) notice = "اتصال ویدیو با $name برقرار نشد ($state)"
+            }
         }
     }
 
