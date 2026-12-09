@@ -301,16 +301,17 @@ class ClassSession(
         override fun onIceState(peerKey: String, state: org.webrtc.PeerConnection.IceConnectionState) {
             val peerId = peerKey.removePrefix("screen-")
             iceStates[peerId] = state.name
-            if (state == org.webrtc.PeerConnection.IceConnectionState.FAILED ||
-                state == org.webrtc.PeerConnection.IceConnectionState.DISCONNECTED
+            val name = participants.firstOrNull { it.id == peerId }?.name ?: peerId
+            try {
+                val f = File(appContext.filesDir, "media-last.txt")
+                f.appendText("\nICE $state با $name ($peerId)")
+            } catch (ignored: Exception) {
+            }
+            if ((state == org.webrtc.PeerConnection.IceConnectionState.FAILED ||
+                    state == org.webrtc.PeerConnection.IceConnectionState.DISCONNECTED) &&
+                phase == Phase.InRoom
             ) {
-                val name = participants.firstOrNull { it.id == peerId }?.name ?: peerId
-                try {
-                    val f = File(appContext.filesDir, "media-last.txt")
-                    f.appendText("\nICE $state با $name ($peerId)")
-                } catch (ignored: Exception) {
-                }
-                if (phase == Phase.InRoom) notice = "اتصال ویدیو با $name برقرار نشد ($state)"
+                notice = "اتصال ویدیو با $name برقرار نشد ($state)"
             }
         }
     }
