@@ -2,11 +2,14 @@ package com.remy.kelaseman
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,11 +39,16 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +58,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +68,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +80,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ---------- افراد ----------
 
@@ -84,6 +98,46 @@ fun PeoplePanel(session: ClassSession) {
         if (session.isTeacher) {
             OutlinedButton(onClick = { session.muteAll() }) { Text("🔇 بی‌صدا کردن همه") }
             Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("اتاق انتظار", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = session.waitingRoomEnabled,
+                    onCheckedChange = { session.setWaitingRoom(it) },
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "وقتی روشن است، شاگردها اول پشت در می‌مانند و تو تاییدشان می‌کنی.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        if (session.waitingPeers.isNotEmpty()) {
+            Text(
+                "در انتظار تایید (${faNum(session.waitingPeers.size)} نفر)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            for (p in session.waitingPeers) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PersonAvatar(avatar = session.avatarBitmaps[p.username], name = p.name)
+                    Spacer(Modifier.width(8.dp))
+                    Text(p.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { session.admitPeer(p.id) }) { Text("تایید", fontSize = 13.sp) }
+                    TextButton(onClick = { session.denyPeer(p.id) }) {
+                        Text("رد", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -97,6 +151,7 @@ fun PeoplePanel(session: ClassSession) {
                     hand = session.handRaised,
                     video = session.camOn,
                     audio = session.micOn,
+                    avatar = session.avatarBitmaps[session.myUsername] ?: session.myLocalAvatar,
                     actions = {},
                 )
             }
@@ -109,6 +164,7 @@ fun PeoplePanel(session: ClassSession) {
                     hand = p.hand,
                     video = p.video,
                     audio = p.audio,
+                    avatar = session.avatarBitmaps[p.username],
                     actions = {
                         if (session.isTeacher && p.role != "teacher") {
                             if (p.isViewer) {
@@ -147,6 +203,36 @@ fun PeoplePanel(session: ClassSession) {
     }
 }
 
+/** آواتار دایره‌ای کوچک — عکس سرور اگر هست، وگرنه حرف اول نام. */
+@Composable
+private fun PersonAvatar(avatar: Bitmap?, name: String, size: Int = 36) {
+    if (avatar != null) {
+        Image(
+            bitmap = avatar.asImageBitmap(),
+            contentDescription = "عکس $name",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size.dp)
+                .clip(CircleShape),
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(size.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF6B7280)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                name.firstOrNull()?.toString() ?: "؟",
+                color = Color.White,
+                fontSize = (size / 2).sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
 @Composable
 private fun PersonRow(
     name: String,
@@ -154,12 +240,15 @@ private fun PersonRow(
     hand: Boolean,
     video: Boolean,
     audio: Boolean,
+    avatar: Bitmap? = null,
     actions: @Composable () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        PersonAvatar(avatar = avatar, name = name)
+        Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 (if (hand) "✋ " else "") + name,
@@ -707,5 +796,255 @@ fun GroupsPanel(session: ClassSession) {
             Text("تو الان در: ${session.groupName}", style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+// ---------- تکالیف ----------
+
+@Composable
+fun AssignmentsPanel(session: ClassSession) {
+    LaunchedEffect(Unit) { session.loadAssignments() }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .fillMaxHeight(0.85f)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        if (session.isTeacher) {
+            AssignmentCreateForm(session)
+            Spacer(Modifier.height(12.dp))
+        }
+        if (session.assignmentsLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(28.dp))
+            Spacer(Modifier.height(8.dp))
+        }
+        if (session.assignmentsError != null) {
+            Text(session.assignmentsError!!, color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (session.assignments.isEmpty() && !session.assignmentsLoading) {
+            Text("هنوز تکلیفی نیست.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        for (a in session.assignments) {
+            AssignmentCard(session, a)
+            Spacer(Modifier.height(10.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun AssignmentCreateForm(session: ClassSession) {
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var deadline by remember { mutableStateOf<Long?>(null) }
+    Text("ساختن تکلیف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = title,
+        onValueChange = { title = it },
+        label = { Text("عنوان تکلیف") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = description,
+        onValueChange = { description = it },
+        label = { Text("توضیح (اختیاری)") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    Text("مهلت (اختیاری)", style = MaterialTheme.typography.bodyMedium)
+    DateTimePickerRow(
+        value = deadline,
+        onChange = { deadline = it },
+        onClear = { deadline = null },
+    )
+    Spacer(Modifier.height(8.dp))
+    Button(
+        onClick = {
+            if (title.isBlank()) {
+                session.notice = "عنوان تکلیف را بنویس"
+                return@Button
+            }
+            session.createAssignment(title.trim(), description.trim(), deadline)
+            title = ""
+            description = ""
+            deadline = null
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("ساختن تکلیف") }
+}
+
+@Composable
+private fun AssignmentCard(session: ClassSession, a: Assignment) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showSubs by remember { mutableStateOf(false) }
+    var submitText by remember { mutableStateOf("") }
+    var pickedFileName by remember { mutableStateOf<String?>(null) }
+    var pickedFile by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes == null) {
+                    withContext(Dispatchers.Main) { session.notice = "خواندن فایل ممکن نشد" }
+                    return@launch
+                }
+                if (bytes.size > 5 * 1024 * 1024) {
+                    withContext(Dispatchers.Main) { session.notice = "فایل بزرگ‌تر از ۵ مگابایت است" }
+                    return@launch
+                }
+                val name = queryFileName(context, uri) ?: "file"
+                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                withContext(Dispatchers.Main) {
+                    pickedFileName = name
+                    pickedFile = Triple(name, b64, mime)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { session.notice = "خواندن فایل ممکن نشد" }
+            }
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(a.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (a.description.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(a.description, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (a.deadline != null) "مهلت: ${formatFaDateTime(a.deadline)}" else "بدون مهلت",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (session.isTeacher) {
+                Spacer(Modifier.height(8.dp))
+                val subs = session.submissions[a.id]
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "ارسال‌ها (${faNum(subs?.size ?: 0)})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = {
+                        if (!showSubs) session.loadSubmissions(a.id)
+                        showSubs = !showSubs
+                    }) { Text(if (showSubs) "بستن" else "دیدن ارسال‌ها") }
+                }
+                if (showSubs) {
+                    if (subs == null) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                    } else if (subs.isEmpty()) {
+                        Text("هنوز کسی نفرستاده است.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        for (s in subs) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${s.displayName} (${s.username})",
+                                    modifier = Modifier.weight(1f),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Checkbox(
+                                    checked = s.done,
+                                    onCheckedChange = { session.markSubmissionDone(a.id, s.username, it) },
+                                )
+                                Text("انجام شد", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (s.text.isNotBlank()) {
+                                Text(s.text, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            if (s.fileName != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Filled.Description,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        s.fileName,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 6.dp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    TextButton(onClick = {
+                                        session.downloadSubmission(a.id, s.username, s.fileName)
+                                    }) { Text("دانلود") }
+                                }
+                            }
+                            Text(
+                                "ارسال: ${formatFaDateTime(s.submittedAt)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(8.dp))
+                if (session.submittedByMe.contains(a.id)) {
+                    Text("تکلیف ارسال شد.", fontWeight = FontWeight.Bold)
+                } else {
+                    OutlinedTextField(
+                        value = submitText,
+                        onValueChange = { submitText = it },
+                        label = { Text("پاسخ متنی (اختیاری)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = { fileLauncher.launch("*/*") }) {
+                            Text(pickedFileName ?: "انتخاب فایل (اختیاری)")
+                        }
+                        if (pickedFileName != null) {
+                            TextButton(onClick = {
+                                pickedFileName = null
+                                pickedFile = null
+                            }) { Text("حذف فایل") }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            val pf = pickedFile
+                            if (submitText.isBlank() && pf == null) {
+                                session.notice = "متن یا فایل را بنویس"
+                                return@Button
+                            }
+                            session.submitAssignment(
+                                a.id,
+                                submitText.trim().takeIf { it.isNotEmpty() },
+                                pf?.first,
+                                pf?.second,
+                                pf?.third,
+                            )
+                            submitText = ""
+                            pickedFileName = null
+                            pickedFile = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("ارسال تکلیف") }
+                }
+            }
+        }
     }
 }
