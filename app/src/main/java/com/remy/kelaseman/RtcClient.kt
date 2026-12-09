@@ -29,7 +29,9 @@ import org.webrtc.audio.JavaAudioDeviceModule
  * دقیقاً همان منطق وب‌کلاینت (public/app.js) را پیاده می‌کند:
  * یک PeerConnection جدا به‌ازای هر هم‌گروهی، و یک PeerConnection جدا
  * با کلید 'screen-<id>' برای دریافت اشتراک صفحه‌ی همان هم‌کلاسی.
- * STUN فقط stun:stun.l.google.com:19302 — مثل وب، بدون TURN.
+ * STUN گوگل + STUN/TURN عمومی OpenRelay (رایگان) — TURN برای وقتی است که
+ * STUN به‌تنهایی از NAT سخت رد نمی‌شود و ویدیوی بعضی هم‌کلاسی‌ها وصل نمی‌شود.
+ * OpenRelay سرویس عمومی و رایگان است؛ اگر روزی قطع شد، فقط همین‌جا عوض می‌شود.
  *
  * همه‌ی فراخوانی‌های listener روی نخ اصلی انجام می‌شود.
  */
@@ -57,6 +59,15 @@ class RtcClient(
         const val VIDEO_TRACK_ID = "local-video"
         const val AUDIO_TRACK_ID = "local-audio"
         private const val STUN_URL = "stun:stun.l.google.com:19302"
+        // TURN عمومی و رایگان OpenRelay — برای NATهایی که STUN ازشان رد نمی‌شود.
+        private const val OPENRELAY_STUN = "stun:openrelay.metered.ca:80"
+        private val OPENRELAY_TURN_URLS = listOf(
+            "turn:openrelay.metered.ca:80",
+            "turn:openrelay.metered.ca:443",
+            "turn:openrelay.metered.ca:443?transport=tcp",
+        )
+        private const val OPENRELAY_USERNAME = "openrelayproject"
+        private const val OPENRELAY_CREDENTIAL = "openrelayproject"
         private var factoryInitialized = false
     }
 
@@ -91,7 +102,14 @@ class RtcClient(
 
     private val rtcConfig: PeerConnection.RTCConfiguration by lazy {
         PeerConnection.RTCConfiguration(
-            listOf(PeerConnection.IceServer.builder(STUN_URL).createIceServer()),
+            listOf(
+                PeerConnection.IceServer.builder(STUN_URL).createIceServer(),
+                PeerConnection.IceServer.builder(OPENRELAY_STUN).createIceServer(),
+                PeerConnection.IceServer.builder(OPENRELAY_TURN_URLS)
+                    .setUsername(OPENRELAY_USERNAME)
+                    .setPassword(OPENRELAY_CREDENTIAL)
+                    .createIceServer(),
+            ),
         ).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
