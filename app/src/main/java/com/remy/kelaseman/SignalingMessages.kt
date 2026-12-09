@@ -22,6 +22,7 @@ data class Participant(
     val screen: Boolean,
     val authenticated: Boolean = false,
     val username: String? = null,
+    val avatarUrl: String? = null,
 )
 
 data class ChatMessage(val id: String, val name: String, val text: String, val time: String)
@@ -85,6 +86,12 @@ sealed interface Incoming {
     data object MutedAll : Incoming
     data object Removed : Incoming
     data object ClassEnded : Incoming
+    /** ورود به اتاق انتظار: سرور به‌جای joined این را می‌فرستد. */
+    data object Waiting : Incoming
+    /** یک نفر پشت در اتاق انتظار است (فقط معلم می‌گیرد). */
+    data class WaitingJoin(val participant: Participant) : Incoming
+    /** معلم ورود را رد کرد. */
+    data object Denied : Incoming
     data class Unknown(val type: String) : Incoming
 }
 
@@ -92,11 +99,12 @@ object SignalingMessages {
 
     // ---------- ساخت پیام‌های خروجی ----------
 
-    fun create(name: String, title: String, token: String?): JSONObject = JSONObject().apply {
+    fun create(name: String, title: String, token: String?, waitingRoom: Boolean = false): JSONObject = JSONObject().apply {
         put("type", "create")
         put("name", name)
         put("title", title)
         if (!token.isNullOrBlank()) put("token", token)
+        if (waitingRoom) put("waitingRoom", true)
     }
 
     fun join(code: String, name: String, token: String?): JSONObject = JSONObject().apply {
@@ -234,6 +242,24 @@ object SignalingMessages {
 
     fun endClass(): JSONObject = JSONObject().apply { put("type", "end-class") }
 
+    /** تایید ورود کسی از اتاق انتظار (فقط معلم). */
+    fun admit(peerId: String): JSONObject = JSONObject().apply {
+        put("type", "admit")
+        put("peerId", peerId)
+    }
+
+    /** رد ورود کسی از اتاق انتظار (فقط معلم). */
+    fun deny(peerId: String): JSONObject = JSONObject().apply {
+        put("type", "deny")
+        put("peerId", peerId)
+    }
+
+    /** روشن/خاموش کردن اتاق انتظار در کلاس در حال برگزاری (فقط معلم). */
+    fun waitingRoom(enabled: Boolean): JSONObject = JSONObject().apply {
+        put("type", "waiting-room")
+        put("enabled", enabled)
+    }
+
     // ---------- خواندن پیام‌های ورودی ----------
 
     fun participantFromJson(o: JSONObject): Participant = Participant(
@@ -248,6 +274,7 @@ object SignalingMessages {
         screen = o.optBoolean("screen"),
         authenticated = o.optBoolean("authenticated"),
         username = if (o.isNull("username")) null else o.optString("username").takeIf { it.isNotEmpty() },
+        avatarUrl = if (o.isNull("avatarUrl")) null else o.optString("avatarUrl").takeIf { it.isNotEmpty() },
     )
 
     fun classFileFromJson(o: JSONObject): ClassFile = ClassFile(
@@ -375,6 +402,9 @@ object SignalingMessages {
             "muted-all" -> Incoming.MutedAll
             "removed" -> Incoming.Removed
             "class-ended" -> Incoming.ClassEnded
+            "waiting" -> Incoming.Waiting
+            "waiting-join" -> Incoming.WaitingJoin(participantFromJson(o.getJSONObject("peer")))
+            "denied" -> Incoming.Denied
             else -> Incoming.Unknown(type)
             }
         } catch (e: Exception) {
