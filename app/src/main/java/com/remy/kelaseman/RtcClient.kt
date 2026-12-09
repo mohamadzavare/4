@@ -52,6 +52,8 @@ class RtcClient(
         fun onRemoteScreen(peerId: String, track: VideoTrack?)
         /** دوربین جلو/عقب عوض شد (برای آینه‌ای کردن تصویر محلی). */
         fun onCameraFacingChanged(isFront: Boolean)
+        /** وضعیت اتصال ICE یک همتا عوض شد — برای تشخیص و گزارش. */
+        fun onIceState(peerKey: String, state: PeerConnection.IceConnectionState)
     }
 
     companion object {
@@ -86,6 +88,10 @@ class RtcClient(
     private val pcs = mutableMapOf<String, PeerConnection>() // کلید: peerId یا screen-peerId
     private val remoteVideoTracks = mutableMapOf<String, VideoTrack>()
     private val remoteScreenTracks = mutableMapOf<String, VideoTrack>()
+    // کاندیدهای ICE که پیش از setRemoteDescription رسیدند — WebRTC آن‌ها را رد می‌کند،
+    // پس نگهشان می‌داریم تا بعد از ست شدن remoteDescription اضافه‌شان کنیم.
+    private val pendingIce = mutableMapOf<String, MutableList<IceCandidate>>()
+    private val remoteDescSet = mutableSetOf<String>()
 
     private var videoSource: VideoSource? = null
     private var audioSource: AudioSource? = null
@@ -260,7 +266,9 @@ class RtcClient(
         pcs[peerKey]?.let { return it }
         val pc = factory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState) {}
-            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+                mainHandler.post { listener.onIceState(peerKey, state) }
+            }
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {}
             override fun onIceCandidate(candidate: IceCandidate) {
@@ -325,6 +333,8 @@ class RtcClient(
     fun handleOffer(peerKey: String, peerId: String, sdp: SessionDescription, isScreen: Boolean = false) {
         val pc = getOrCreatePc(peerKey, peerId, isScreen) ?: return
         pc.setRemoteDescription(sdpObserver(onCreate = null, onSet = {
+            remoteDescSet.add(peerKey)
+            drainPendingIce(peerKey)
             pc.createAnswer(sdpObserver(onCreate = { answer ->
                 pc.setLocalDescription(sdpObserver(onCreate = null, onSet = {
                     mainHandler.post { listener.onLocalAnswer(peerKey, pc.localDescription) }
@@ -334,18 +344,41 @@ class RtcClient(
     }
 
     fun handleAnswer(peerKey: String, sdp: SessionDescription) {
-        pcs[peerKey]?.setRemoteDescription(sdpObserver(null, null), sdp)
+        pcs[peerKey]?.setRemoteDescription(sdpObserver(onCreate = null, onSet = {
+            remoteDescSet.add(peerKey)
+            drainPendingIce(peerKey)
+        }), sdp)
     }
 
     fun addIceCandidate(peerKey: String, candidate: IceCandidate) {
-        try {
-            pcs[peerKey]?.addIceCandidate(candidate)
-        } catch (e: Exception) {
-            // کاندید دیررسیده یا PC بسته — نادیده
+        val pc = pcs[peerKey]
+        if (pc != null && remoteDescSet.contains(peerKey)) {
+            try {
+                pc.addIceCandidate(candidate)
+            } catch (e: Exception) {
+                // کاندید دیررسیده — نادیده
+            }
+        } else {
+            // remoteDescription هنوز ست نشده؛ کاندید را نگه می‌داریم تا بعداً اضافه شود.
+            pendingIce.getOrPut(peerKey) { mutableListOf() }.add(candidate)
+        }
+    }
+
+    private fun drainPendingIce(peerKey: String) {
+        val pc = pcs[peerKey] ?: return
+        val list = pendingIce.remove(peerKey) ?: return
+        for (candidate in list) {
+            try {
+                pc.addIceCandidate(candidate)
+            } catch (e: Exception) {
+                // نادیده
+            }
         }
     }
 
     fun closePeer(peerKey: String) {
+        pendingIce.remove(peerKey)
+        remoteDescSet.remove(peerKey)
         val pc = pcs.remove(peerKey) ?: return
         try {
             pc.close()
