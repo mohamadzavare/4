@@ -96,4 +96,21 @@ class AuthApi(baseUrl: String) {
             displayName = json.getString("displayName"),
         )
     }
+
+    /** ویرایش پروفایل: POST /api/auth/profile — تغییر نام نمایشی و/یا نام کاربری */
+    fun updateProfile(token: String, displayName: String?, newUsername: String?): MeUser {
+        val body = JSONObject()
+        if (displayName != null) body.put("displayName", displayName)
+        if (newUsername != null) body.put("newUsername", newUsername)
+        val request = Request.Builder()
+            .url(base + "/api/auth/profile")
+            .header("Authorization", "Bearer $token")
+            .post(body.toString().toRequestBody(jsonType))
+            .build()
+        val json = execute(request)
+        return MeUser(
+            username = json.getString("username"),
+            displayName = json.getString("displayName"),
+        )
+    }
 }
