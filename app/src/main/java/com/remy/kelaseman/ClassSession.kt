@@ -1,9 +1,13 @@
 package com.remy.kelaseman
 
 import android.Manifest
+import android.app.DownloadManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -32,7 +36,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /** مرحله‌ی صفحه‌ی کلاس. */
-enum class Phase { CreateForm, Connecting, InRoom, Error }
+enum class Phase { CreateForm, Connecting, Waiting, InRoom, Error }
 
 data class QuizState(
     val id: String,
@@ -136,6 +140,38 @@ class ClassSession(
         private set
     val floatingReactions = mutableStateListOf<FloatingReaction>()
 
+    // ---------- اتاق انتظار ----------
+    /** کسانی که پشت در اتاق انتظارند (فقط معلم می‌بیند). */
+    val waitingPeers = mutableStateListOf<Participant>()
+    /** اتاق انتظار این کلاس روشن است یا نه (فقط معلم تغییرش می‌دهد). */
+    var waitingRoomEnabled by mutableStateOf(false)
+        private set
+
+    // ---------- تکالیف ----------
+    val assignments = mutableStateListOf<Assignment>()
+    var assignmentsLoading by mutableStateOf(false)
+        private set
+    var assignmentsError by mutableStateOf<String?>(null)
+        private set
+    /** ارسال‌های هر تکلیف، به شناسه‌ی تکلیف (فقط سازنده‌ی کلاس می‌گیرد). */
+    val submissions = mutableStateMapOf<String, List<Submission>>()
+    /** تکلیف‌هایی که خودم فرستاده‌ام. */
+    val submittedByMe = mutableStateListOf<String>()
+
+    // ---------- زمان‌بندی ----------
+    var scheduling by mutableStateOf(false)
+        private set
+    var scheduleDone by mutableStateOf(false)
+        private set
+    var scheduleMessage by mutableStateOf<String?>(null)
+        private set
+
+    // ---------- آواتارهای سرور (کش‌شده در filesDir/avatars) ----------
+    val avatarBitmaps = mutableStateMapOf<String, Bitmap>()
+    /** عکس محلی خودم (filesDir/avatar.jpg) — اگر روی سرور عکسی نباشد. */
+    var myLocalAvatar by mutableStateOf<Bitmap?>(null)
+        private set
+    val myUsername: String? get() = prefs.username
     // ---------- دیالوگ‌ها ----------
     var showLeaveConfirm by mutableStateOf(false)
     var showEndClassConfirm by mutableStateOf(false)
@@ -143,6 +179,7 @@ class ClassSession(
     private var signaling: SignalingClient? = null
     private var rtc: RtcClient? = null
     private var pendingCreateTitle: String? = null
+    private var pendingCreateWaitingRoom: Boolean = false
     private var pendingJoinCode: String? = initialCode
     @Volatile
     private var alreadyLeft = false
@@ -162,8 +199,9 @@ class ClassSession(
 
     // ---------- ساخت / ورود ----------
 
-    fun createClass(classTitle: String) {
+    fun createClass(classTitle: String, waitingRoom: Boolean = false) {
         pendingCreateTitle = classTitle.ifBlank { "کلاس من" }
+        pendingCreateWaitingRoom = waitingRoom
         pendingJoinCode = null
         phase = Phase.Connecting
         error = null
@@ -203,7 +241,9 @@ class ClassSession(
             val createTitle = pendingCreateTitle
             val joinCode = pendingJoinCode
             when {
-                createTitle != null -> signaling?.send(SignalingMessages.create(displayName, createTitle, token))
+                createTitle != null -> signaling?.send(
+                    SignalingMessages.create(displayName, createTitle, token, pendingCreateWaitingRoom),
+                )
                 joinCode != null -> signaling?.send(SignalingMessages.join(joinCode, displayName, token))
             }
         }
@@ -282,6 +322,8 @@ class ClassSession(
                 role = "teacher"
                 teacherId = msg.id
                 isViewer = false
+                waitingRoomEnabled = pendingCreateWaitingRoom
+                waitingPeers.clear()
                 presenters.clear()
                 presenters.add(msg.id)
                 phase = Phase.InRoom
@@ -308,7 +350,19 @@ class ClassSession(
                 quiz = msg.quiz?.let { QuizState(it.id, it.question, it.options, it.mode) }
                 phase = Phase.InRoom
                 prefs.addRecentClass(msg.code, msg.title)
+                msg.participants.forEach { ensureAvatar(it.username, it.avatarUrl) }
                 enterRoom()
+            }
+            is Incoming.Waiting -> {
+                phase = Phase.Waiting
+            }
+            is Incoming.WaitingJoin -> {
+                if (waitingPeers.none { it.id == msg.participant.id }) waitingPeers.add(msg.participant)
+                ensureAvatar(msg.participant.username, msg.participant.avatarUrl)
+            }
+            is Incoming.Denied -> {
+                notice = "ورود شما تایید نشد"
+                doLeave()
             }
             is Incoming.Error -> {
                 if (phase == Phase.InRoom) notice = msg.message else {
@@ -318,6 +372,8 @@ class ClassSession(
             }
             is Incoming.PeerJoined -> {
                 if (participants.none { it.id == msg.participant.id }) participants.add(msg.participant)
+                waitingPeers.removeAll { it.id == msg.participant.id }
+                ensureAvatar(msg.participant.username, msg.participant.avatarUrl)
                 // offer را تازه‌وارد می‌فرستد (مثل وب)؛ ما فقط جواب می‌دهیم.
             }
             is Incoming.PeerLeft -> {
@@ -325,7 +381,10 @@ class ClassSession(
                 rtc?.closePeer(msg.id)
                 rtc?.closePeer("screen-${msg.id}")
             }
-            is Incoming.PeerUpdated -> updateParticipant(msg.participant)
+            is Incoming.PeerUpdated -> {
+                updateParticipant(msg.participant)
+                ensureAvatar(msg.participant.username, msg.participant.avatarUrl)
+            }
             is Incoming.Offer -> {
                 val key = if (msg.screen) "screen-${msg.from}" else msg.from
                 val sdp = sdpFromJson(msg.sdp) ?: return
@@ -454,6 +513,14 @@ class ClassSession(
 
     private fun enterRoom() {
         refreshBoardPermission()
+        // عکس خودم: اول نسخه‌ی محلی، بعد اگر روی سرور عکسی هست همان.
+        myLocalAvatar = try {
+            val f = File(appContext.filesDir, "avatar.jpg")
+            if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+        } catch (e: Exception) {
+            null
+        }
+        ensureAvatar(myUsername, prefs.avatarUrl)
         // ورود به کلاس فقط سیگنالینگ است؛ رسانه جدا و دیرتر راه می‌افتد.
         sendMedia()
         meshToSameGroup()
@@ -901,6 +968,213 @@ class ClassSession(
 
     fun endGroups() {
         signaling?.send(SignalingMessages.breakoutEnd())
+    }
+
+    // ---------- اتاق انتظار ----------
+
+    fun admitPeer(peerId: String) {
+        signaling?.send(SignalingMessages.admit(peerId))
+        waitingPeers.removeAll { it.id == peerId }
+    }
+
+    fun denyPeer(peerId: String) {
+        signaling?.send(SignalingMessages.deny(peerId))
+        waitingPeers.removeAll { it.id == peerId }
+    }
+
+    fun setWaitingRoom(enabled: Boolean) {
+        if (!isTeacher) return
+        waitingRoomEnabled = enabled
+        signaling?.send(SignalingMessages.waitingRoom(enabled))
+        notice = if (enabled) "اتاق انتظار روشن شد" else "اتاق انتظار خاموش شد"
+    }
+
+    /** لغو انتظار پشت در و بازگشت به خانه. */
+    fun cancelWaiting() {
+        doLeave()
+    }
+
+    // ---------- آواتارهای سرور ----------
+
+    /**
+     * عکس یک هم‌کلاسی را از سرور می‌گیرد (یا از کش filesDir/avatars) و در
+     * avatarBitmaps می‌گذارد؛ روی نخ پس‌زمینه، بدون اینکه UI قفل شود.
+     * اگر کاربر عکسی ندارد (avatarUrl خالی) هیچ درخواستی نمی‌فرستد.
+     */
+    fun ensureAvatar(username: String?, avatarUrl: String?) {
+        if (username.isNullOrBlank() || avatarUrl.isNullOrBlank()) return
+        if (avatarBitmaps.containsKey(username)) return
+        scope.launch(Dispatchers.IO) {
+            var bmp: Bitmap? = null
+            try {
+                val dir = File(appContext.filesDir, "avatars").apply { mkdirs() }
+                val cached = File(dir, "$username.jpg")
+                if (cached.exists()) bmp = BitmapFactory.decodeFile(cached.absolutePath)
+                if (bmp == null) {
+                    val bytes = AuthApi(httpBase).fetchAvatarBytes(username)
+                    if (bytes != null) {
+                        try {
+                            cached.writeBytes(bytes)
+                        } catch (e: Exception) {
+                        }
+                        bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
+                }
+            } catch (e: Exception) {
+                bmp = null
+            }
+            if (bmp != null) {
+                withContext(Dispatchers.Main) { avatarBitmaps[username] = bmp }
+            }
+        }
+    }
+
+    // ---------- تکالیف ----------
+
+    fun loadAssignments() {
+        val codeNow = code ?: return
+        assignmentsLoading = true
+        assignmentsError = null
+        scope.launch(Dispatchers.IO) {
+            try {
+                val list = AuthApi(httpBase).listAssignments(codeNow)
+                withContext(Dispatchers.Main) {
+                    assignments.clear()
+                    assignments.addAll(list)
+                    assignmentsLoading = false
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    assignmentsLoading = false
+                    assignmentsError = e.message ?: "گرفتن تکالیف ممکن نشد"
+                }
+            }
+        }
+    }
+
+    fun createAssignment(title: String, description: String, deadline: Long?) {
+        val codeNow = code ?: return
+        val tk = token
+        if (tk.isNullOrBlank()) {
+            notice = "نشست معتبر نیست — دوباره وارد شو"
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                AuthApi(httpBase).createAssignment(tk, codeNow, title, description, deadline)
+                withContext(Dispatchers.Main) {
+                    notice = "تکلیف ساخته شد"
+                    loadAssignments()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { notice = e.message ?: "ساختن تکلیف ممکن نشد" }
+            }
+        }
+    }
+
+    fun submitAssignment(assignmentId: String, text: String?, fileName: String?, fileDataBase64: String?, mime: String?) {
+        val tk = token
+        if (tk.isNullOrBlank()) {
+            notice = "نشست معتبر نیست — دوباره وارد شو"
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                AuthApi(httpBase).submitAssignment(tk, assignmentId, text, fileName, fileDataBase64, mime)
+                withContext(Dispatchers.Main) {
+                    submittedByMe.add(assignmentId)
+                    notice = "تکلیف ارسال شد"
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { notice = e.message ?: "ارسال تکلیف ممکن نشد" }
+            }
+        }
+    }
+
+    fun loadSubmissions(assignmentId: String) {
+        val tk = token
+        if (tk.isNullOrBlank()) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val list = AuthApi(httpBase).listSubmissions(tk, assignmentId)
+                withContext(Dispatchers.Main) { submissions[assignmentId] = list }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { notice = e.message ?: "گرفتن ارسال‌ها ممکن نشد" }
+            }
+        }
+    }
+
+    fun markSubmissionDone(assignmentId: String, username: String, done: Boolean) {
+        val tk = token
+        if (tk.isNullOrBlank()) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val updated = AuthApi(httpBase).markSubmissionDone(tk, assignmentId, username, done)
+                withContext(Dispatchers.Main) {
+                    val list = submissions[assignmentId] ?: return@withContext
+                    submissions[assignmentId] = list.map { if (it.username == username) updated else it }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { notice = e.message ?: "ثبت تیک ممکن نشد" }
+            }
+        }
+    }
+
+    /** دانلود فایل ارسال‌شده با DownloadManager به پوشه‌ی Downloads گوشی. */
+    fun downloadSubmission(assignmentId: String, username: String, fileName: String) {
+        val tk = token
+        if (tk.isNullOrBlank()) {
+            notice = "نشست معتبر نیست — دوباره وارد شو"
+            return
+        }
+        try {
+            val url = "$httpBase/api/assignments/$assignmentId/file/" +
+                java.net.URLEncoder.encode(username, "UTF-8")
+            val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                ?: run { notice = "دانلود ممکن نشد"; return }
+            val req = DownloadManager.Request(Uri.parse(url))
+                .addRequestHeader("Authorization", "Bearer $tk")
+                .setTitle(fileName)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+            dm.enqueue(req)
+            notice = "دانلود شروع شد — پوشه‌ی Downloads"
+        } catch (e: Exception) {
+            notice = "دانلود ممکن نشد"
+        }
+    }
+
+    // ---------- زمان‌بندی کلاس ----------
+
+    /** پیام خطای فرم زمان‌بندی (مثلاً وقتی زمان انتخاب نشده). */
+    fun setScheduleError(msg: String?) {
+        scheduleMessage = msg
+    }
+
+    /** ساختن کلاس زمان‌بندی‌شده — بعد از موفقیت scheduleDone می‌شود. */
+    fun scheduleClass(title: String, startsAt: Long) {
+        val tk = token
+        if (tk.isNullOrBlank()) {
+            scheduleMessage = "نشست معتبر نیست — دوباره وارد شو"
+            return
+        }
+        scheduling = true
+        scheduleMessage = null
+        scope.launch(Dispatchers.IO) {
+            try {
+                val scheduled = AuthApi(httpBase).scheduleClass(tk, null, title, startsAt)
+                withContext(Dispatchers.Main) {
+                    scheduling = false
+                    scheduleDone = true
+                    scheduleMessage = "کلاس «${scheduled.title}» برای ${formatFaDateTime(scheduled.startsAt)} زمان‌بندی شد — کد ${scheduled.code ?: ""}"
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    scheduling = false
+                    scheduleMessage = e.message ?: "زمان‌بندی ممکن نشد"
+                }
+            }
+        }
     }
 
     // ---------- خروج و پایان کلاس ----------
