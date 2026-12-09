@@ -87,5 +87,11 @@ class Prefs(context: Context) {
 
         /** مقدار پیش‌فرض — جای نگه‌دارنده؛ کاربر باید آدرس سرور خودش را بگذارد. */
         const val DEFAULT_SERVER_URL = "https://vclass.go.altare.global"
+        const val KEY_THEME_MODE = "theme_mode"
     }
+
+    /** تم برنامه: 0 = سیستم، 1 = روشن، 2 = تاریک */
+    var themeMode: Int
+        get() = sp.getInt(KEY_THEME_MODE, 0)
+        set(v) = sp.edit().putInt(KEY_THEME_MODE, v).apply()
 }
