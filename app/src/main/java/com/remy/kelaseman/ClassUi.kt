@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
@@ -164,11 +165,11 @@ fun RtcVideoView(
 
 /** گرادیان‌های آواتار — بر اساس نام کاربر یکی انتخاب می‌شود. */
 private val AVATAR_GRADIENTS = listOf(
-    listOf(Color(0xFF6366F1), Color(0xFF8B5CF6)),
-    listOf(Color(0xFF0EA5E9), Color(0xFF6366F1)),
-    listOf(Color(0xFFEC4899), Color(0xFF8B5CF6)),
-    listOf(Color(0xFF10B981), Color(0xFF0EA5E9)),
-    listOf(Color(0xFFF59E0B), Color(0xFFEC4899)),
+    listOf(Color(0xFF6B7280), Color(0xFF374151)),
+    listOf(Color(0xFF059669), Color(0xFF047857)),
+    listOf(Color(0xFFD97706), Color(0xFFB45309)),
+    listOf(Color(0xFFDB2777), Color(0xFF9D174D)),
+    listOf(Color(0xFFEA580C), Color(0xFFC2410C)),
 )
 
 @Composable
@@ -256,7 +257,7 @@ private fun VideoTile(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(Color(0xFF7C3AED), RoundedCornerShape(8.dp))
+                        .background(Color(0xFF111827), RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
@@ -376,7 +377,7 @@ fun ClassRoomUi(session: ClassSession) {
     }
 
     Scaffold(
-        containerColor = Color(0xFF0B1220),
+        containerColor = Color(0xFF121212),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
@@ -454,7 +455,7 @@ fun ClassRoomUi(session: ClassSession) {
             // ---------- کارت دسترسی به میکروفن/دوربین ----------
             if (session.mediaBlocked) {
                 Surface(
-                    color = Color(0xFF312E81),
+                    color = Color(0xFF1F2937),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -519,7 +520,7 @@ fun ClassRoomUi(session: ClassSession) {
             // ---------- بنر گروه / بیننده ----------
             if (session.myGroup != "main") {
                 Surface(
-                    color = Color(0xFF312E81),
+                    color = Color(0xFF1F2937),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 2.dp),
@@ -649,10 +650,10 @@ fun ClassRoomUi(session: ClassSession) {
                             }
                         }
                         RoundControlButton(
-                            bg = if (session.handRaised) Color(0xFF4F46E5) else Color(0xFF334155),
+                            bg = if (session.handRaised) Color(0xFF111827) else Color(0xFF334155),
                             onClick = { session.toggleHand() },
                         ) {
-                            Text("✋", fontSize = 20.sp)
+                            Icon(Icons.Filled.PanTool, contentDescription = "دست بلند کردن", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         RoundControlButton(
                             bg = Color(0xFFDC2626),
@@ -838,7 +839,7 @@ private fun ToolChip(
         },
     ) {
         Surface(
-            color = if (active) Color(0xFF4F46E5) else Color(0xFF1E293B),
+            color = if (active) Color(0xFF111827) else Color(0xFF1E293B),
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.clickable(onClick = onClick),
         ) {
@@ -880,10 +881,10 @@ fun CreateClassForm(session: ClassSession, onBack: () -> Unit) {
             modifier = Modifier
                 .size(64.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF4F46E5)),
+                .background(Color(0xFF111827)),
             contentAlignment = Alignment.Center,
         ) {
-            Text("🎓", fontSize = 30.sp)
+            Text("ک", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(16.dp))
         Text("ساختن کلاس جدید", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
