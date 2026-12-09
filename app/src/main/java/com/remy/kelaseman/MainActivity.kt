@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
@@ -125,7 +126,7 @@ class MainActivity : ComponentActivity() {
  * نسخه‌ی نمایشی برنامه — با versionName در app/build.gradle.kts هماهنگ نگه دار.
  * (BuildConfig در اسکریپت بررسی محلی ساخته نمی‌شود، برای همین اینجا ثابت است.)
  */
-private const val APP_VERSION_NAME = "1.2.2"
+private const val APP_VERSION_NAME = "1.3.0"
 
 /** تنها ادمین برنامه: فقط mahdi می‌تواند آدرس سرور را عوض کند. */
 private const val ADMIN_USERNAME = "mahdi"
@@ -239,8 +240,20 @@ private fun KelasEManApp(prefs: Prefs) {
             val me = withContext(Dispatchers.IO) { AuthApi(prefs.serverUrl).me(token) }
             prefs.username = me.username
             prefs.displayName = me.displayName
+            prefs.avatarUrl = me.avatarUrl
             username = me.username
             displayName = me.displayName
+            // اگر روی سرور عکس هست و روی گوشی نیست، دانلودش کن تا سربرگ عکس نشان دهد.
+            if (me.avatarUrl != null && !avatarFile(context).exists()) {
+                withContext(Dispatchers.IO) {
+                    try {
+                        val bytes = AuthApi(prefs.serverUrl).fetchAvatarBytes(me.username)
+                        if (bytes != null) avatarFile(context).writeBytes(bytes)
+                    } catch (e: Exception) {
+                        // نادیده — حرف اول نام نشان داده می‌شود
+                    }
+                }
+            }
             screen = Screen.Home
         } catch (e: Exception) {
             // توکن دیگر معتبر نیست (مثلاً سرور ریست شده) — دوباره وارد شو
@@ -253,6 +266,7 @@ private fun KelasEManApp(prefs: Prefs) {
         prefs.token = user.token
         prefs.username = user.username
         prefs.displayName = user.displayName
+        prefs.avatarUrl = user.avatarUrl
         prefs.serverUrl = server
         username = user.username
         displayName = user.displayName
@@ -395,6 +409,10 @@ private fun KelasEManApp(prefs: Prefs) {
                         onCreate = { screen = Screen.InClass(null) },
                         onLogout = {
                             prefs.clearAuth()
+                            try {
+                                avatarFile(context).delete()
+                            } catch (e: Exception) {
+                            }
                             username = null
                             displayName = null
                             screen = Screen.Login
@@ -643,7 +661,21 @@ private fun HomeScreen(
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val bmp = saveAvatarFromUri(context, uri)
-            if (bmp != null) avatarBitmap = bmp
+            if (bmp != null) {
+                avatarBitmap = bmp
+                // همگام‌سازی با سرور — عکس روی گوشی می‌ماند حتی اگر آپلود نشد.
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val tk = token ?: return@launch
+                        val bytes = avatarFile(context).readBytes()
+                        val dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        val url = AuthApi(prefs.serverUrl).uploadAvatar(tk, dataUrl)
+                        prefs.avatarUrl = url
+                    } catch (e: Exception) {
+                        // نادیده — عکس محلی سر جایش است
+                    }
+                }
+            }
         }
     }
     var code by remember { mutableStateOf("") }
@@ -654,6 +686,34 @@ private fun HomeScreen(
     var showNotifications by remember { mutableStateOf(false) }
     var savedNote by remember { mutableStateOf(false) }
     var recents by remember { mutableStateOf(prefs.recentClasses) }
+    var scheduled by remember { mutableStateOf<List<ScheduledClass>>(emptyList()) }
+    var scheduledError by remember { mutableStateOf<String?>(null) }
+
+    fun refreshScheduled() {
+        scope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) { AuthApi(prefs.serverUrl).listScheduled() }
+                scheduled = list
+                scheduledError = null
+            } catch (e: Exception) {
+                scheduledError = "گرفتن کلاس‌های زمان‌بندی‌شده ممکن نشد"
+            }
+        }
+    }
+
+    fun cancelScheduledClass(id: String) {
+        val tk = token ?: return
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { AuthApi(prefs.serverUrl).cancelScheduled(tk, id) }
+                refreshScheduled()
+            } catch (e: Exception) {
+                scheduledError = e.message ?: "لغو ممکن نشد"
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshScheduled() }
     // گزارش آخرین کرش (اگر هست) تا بشود دید چرا برنامه پریده بود.
     val crashFile = remember { File(context.filesDir, "crash-last.txt") }
     var crashText by remember {
@@ -818,6 +878,27 @@ private fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(18.dp))
+
+                // کلاس‌های برنامه‌ریزی‌شده — بالای کلاس‌های من
+                if (scheduled.isNotEmpty() || scheduledError != null) {
+                    Text("کلاس‌های برنامه‌ریزی‌شده", color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    if (scheduledError != null) {
+                        Text(scheduledError!!, color = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    scheduled.forEach { s ->
+                        ScheduledClassCard(
+                            scheduled = s,
+                            canCancel = s.createdBy == username || isAdmin,
+                            onJoin = { s.code?.let { onJoin(it) } },
+                            onCancel = { cancelScheduledClass(s.id) },
+                            palette = palette,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
 
                 // کلاس‌های من
                 Row(
@@ -1061,6 +1142,16 @@ private fun HomeScreen(
                             } catch (e: Exception) {
                             }
                             avatarBitmap = null
+                            prefs.avatarUrl = null
+                            // حذف از سرور هم — بقیه دیگر عکست را نمی‌بینند.
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    val tk = token
+                                    if (tk != null) AuthApi(prefs.serverUrl).deleteAvatar(tk)
+                                } catch (e: Exception) {
+                                    // نادیده — عکس محلی پاک شده است
+                                }
+                            }
                         }) { Text("حذف عکس", color = MaterialTheme.colorScheme.error) }
                     }
                 }
@@ -1182,6 +1273,71 @@ private fun HomeScreen(
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("خروج از حساب", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/** کارت یک کلاس برنامه‌ریزی‌شده: عنوان، کد، زمان شروع، ورود و لغو. */
+@Composable
+private fun ScheduledClassCard(
+    scheduled: ScheduledClass,
+    canCancel: Boolean,
+    onJoin: () -> Unit,
+    onCancel: () -> Unit,
+    palette: AppPalette,
+) {
+    val navy = palette.text
+    val muted = palette.muted
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.card),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.AccessTime,
+                        contentDescription = null,
+                        tint = if (palette.isDark) Color(0xFF111827) else Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(scheduled.title, color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "شروع: ${formatFaDateTime(scheduled.startsAt)}" +
+                            (scheduled.code?.let { " • کد $it" } ?: ""),
+                        color = muted, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onJoin,
+                    enabled = scheduled.code != null,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) { Text("ورود به کلاس", fontWeight = FontWeight.Bold) }
+                if (canCancel) {
+                    OutlinedButton(
+                        onClick = onCancel,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.height(48.dp),
+                    ) { Text("لغو", color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
