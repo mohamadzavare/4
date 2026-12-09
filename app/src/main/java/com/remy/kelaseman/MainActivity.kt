@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
  * نسخه‌ی نمایشی برنامه — با versionName در app/build.gradle.kts هماهنگ نگه دار.
  * (BuildConfig در اسکریپت بررسی محلی ساخته نمی‌شود، برای همین اینجا ثابت است.)
  */
-private const val APP_VERSION_NAME = "1.3.0"
+private const val APP_VERSION_NAME = "1.3.1"
 
 /** تنها ادمین برنامه: فقط mahdi می‌تواند آدرس سرور را عوض کند. */
 private const val ADMIN_USERNAME = "mahdi"
