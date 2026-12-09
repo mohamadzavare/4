@@ -28,13 +28,18 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_DISPLAY_NAME, null)
         set(v) { sp.edit().putString(KEY_DISPLAY_NAME, v).apply() }
 
+    /** آدرس آواتار سرور (null یعنی عکس پروفایل روی سرور ندارد). */
+    var avatarUrl: String?
+        get() = sp.getString(KEY_AVATAR_URL, null)
+        set(v) { sp.edit().putString(KEY_AVATAR_URL, v).apply() }
+
     /** آدرس سرور کلاسِ من — حتماً باید آدرس سرور مستقرشده‌ی خودت باشد. */
     var serverUrl: String
         get() = sp.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
         set(v) { sp.edit().putString(KEY_SERVER_URL, v.trim().trimEnd('/')).apply() }
 
     fun clearAuth() {
-        sp.edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_DISPLAY_NAME).apply()
+        sp.edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_DISPLAY_NAME).remove(KEY_AVATAR_URL).apply()
     }
 
     /** کلاس‌های اخیری که واردشان شده — تازه‌ترین اول، حداکثر ۱۰ تا. */
@@ -82,6 +87,7 @@ class Prefs(context: Context) {
         private const val KEY_TOKEN = "token"
         private const val KEY_USERNAME = "username"
         private const val KEY_DISPLAY_NAME = "display_name"
+        private const val KEY_AVATAR_URL = "avatar_url"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_RECENT_CLASSES = "recent_classes"
 
