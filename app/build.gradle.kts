@@ -12,8 +12,8 @@ android {
         applicationId = "com.remy.kelaseman"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.2.2"
+        versionCode = 14
+        versionName = "1.3.0"
     }
 
     buildTypes {
