@@ -35,6 +35,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
@@ -67,7 +73,10 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.VisualTransformation
+import java.io.FileOutputStream
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -116,7 +125,7 @@ class MainActivity : ComponentActivity() {
  * نسخه‌ی نمایشی برنامه — با versionName در app/build.gradle.kts هماهنگ نگه دار.
  * (BuildConfig در اسکریپت بررسی محلی ساخته نمی‌شود، برای همین اینجا ثابت است.)
  */
-private const val APP_VERSION_NAME = "1.2.1"
+private const val APP_VERSION_NAME = "1.2.2"
 
 /** تنها ادمین برنامه: فقط mahdi می‌تواند آدرس سرور را عوض کند. */
 private const val ADMIN_USERNAME = "mahdi"
@@ -137,8 +146,12 @@ private data class AppPalette(
 )
 
 @Composable
-private fun rememberPalette(): AppPalette {
-    val dark = isSystemInDarkTheme()
+private fun rememberPalette(themeMode: Int): AppPalette {
+    val dark = when (themeMode) {
+        1 -> false
+        2 -> true
+        else -> isSystemInDarkTheme()
+    }
     return if (dark) {
         AppPalette(
             isDark = true,
@@ -146,8 +159,8 @@ private fun rememberPalette(): AppPalette {
             card = Color(0xFF151F32),
             text = Color.White,
             muted = Color(0xFF9CA3AF),
-            primary = Color(0xFF818CF8),
-            primary2 = Color(0xFFA78BFA),
+            primary = Color.White,
+            primary2 = Color(0xFF9CA3AF),
             fieldBg = Color(0xFF1F2937),
             navBar = Color(0xFF111827),
             indicator = Color(0xFF1E293B),
@@ -208,6 +221,7 @@ private fun KelasEManApp(prefs: Prefs) {
     var serverUrl by remember { mutableStateOf(prefs.serverUrl) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var themeMode by remember { mutableStateOf(prefs.themeMode) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -285,14 +299,13 @@ private fun KelasEManApp(prefs: Prefs) {
         }
     }
 
-    val palette = rememberPalette()
+    val palette = rememberPalette(themeMode)
     val isAdmin = username == ADMIN_USERNAME
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        val dark = isSystemInDarkTheme()
-        val scheme = if (dark) darkColorScheme(
-            primary = Color(0xFF818CF8),
-            onPrimary = Color.White,
+        val scheme = if (palette.isDark) darkColorScheme(
+            primary = Color.White,
+            onPrimary = Color(0xFF111827),
             background = Color(0xFF0B1220),
             surface = Color(0xFF111827),
             onBackground = Color.White,
@@ -356,6 +369,18 @@ private fun KelasEManApp(prefs: Prefs) {
                         username = username,
                         palette = palette,
                         isAdmin = isAdmin,
+                        themeMode = themeMode,
+                        onThemeModeChange = { mode ->
+                            prefs.themeMode = mode
+                            themeMode = mode
+                        },
+                        token = prefs.token,
+                        onProfileSaved = { newUser, newName ->
+                            prefs.username = newUser
+                            prefs.displayName = newName
+                            username = newUser
+                            displayName = newName
+                        },
                         serverUrl = serverUrl,
                         onServerUrlChange = { serverUrl = it },
                         onSaveServerUrl = { prefs.serverUrl = serverUrl },
@@ -546,11 +571,50 @@ private fun formatLastJoined(millis: Long): String {
 }
 
 private val recentColors = listOf(
-    Color(0xFF4F46E5),
     Color(0xFF059669),
     Color(0xFFD97706),
     Color(0xFFDB2777),
+    Color(0xFFEA580C),
 )
+
+/** عکس پروفایل — فقط روی همین گوشی ذخیره می‌شود (filesDir/avatar.jpg). */
+private fun avatarFile(context: Context): File = File(context.filesDir, "avatar.jpg")
+
+private fun loadAvatarBitmap(context: Context): Bitmap? {
+    val f = avatarFile(context)
+    if (!f.exists()) return null
+    return try {
+        BitmapFactory.decodeFile(f.absolutePath)
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun saveAvatarFromUri(context: Context, uri: Uri): Bitmap? {
+    return try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val original = BitmapFactory.decodeStream(input) ?: return null
+            val maxSide = 512
+            val scale = minOf(1f, maxSide / maxOf(original.width, original.height).toFloat())
+            val scaled = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    original,
+                    (original.width * scale).toInt(),
+                    (original.height * scale).toInt(),
+                    true,
+                )
+            } else {
+                original
+            }
+            FileOutputStream(avatarFile(context)).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            }
+            scaled
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -559,6 +623,10 @@ private fun HomeScreen(
     username: String?,
     palette: AppPalette,
     isAdmin: Boolean,
+    themeMode: Int,
+    onThemeModeChange: (Int) -> Unit,
+    token: String?,
+    onProfileSaved: (String, String) -> Unit,
     serverUrl: String,
     onServerUrlChange: (String) -> Unit,
     onSaveServerUrl: () -> Unit,
@@ -570,6 +638,14 @@ private fun HomeScreen(
 ) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
+    val scope = rememberCoroutineScope()
+    var avatarBitmap by remember { mutableStateOf(loadAvatarBitmap(context)) }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val bmp = saveAvatarFromUri(context, uri)
+            if (bmp != null) avatarBitmap = bmp
+        }
+    }
     var code by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf(HomeTab.Home) }
@@ -602,8 +678,8 @@ private fun HomeScreen(
     }
     val navy = palette.text
     val muted = palette.muted
-    val indigo = palette.primary
-    val violet = palette.primary2
+    val primary = palette.primary
+    val primary2 = palette.primary2
     val navColors = NavigationBarItemDefaults.colors(
         selectedIconColor = palette.primary,
         selectedTextColor = palette.primary,
@@ -644,10 +720,14 @@ private fun HomeScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Brush.linearGradient(listOf(indigo, violet))),
+                                .background(palette.primary),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = "ساختن کلاس", tint = Color.White)
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = "ساختن کلاس",
+                                tint = if (palette.isDark) Color(0xFF111827) else Color.White,
+                            )
                         }
                     },
                     label = null,
@@ -679,18 +759,30 @@ private fun HomeScreen(
             if (tab == HomeTab.Home) {
                 // سربرگ: آواتار، سلام، زنگوله
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(indigo, violet))),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            (displayName?.firstOrNull() ?: username?.firstOrNull() ?: 'ک')
-                                .uppercaseChar().toString(),
-                            color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                    if (avatarBitmap != null) {
+                        Image(
+                            bitmap = avatarBitmap!!.asImageBitmap(),
+                            contentDescription = "عکس پروفایل",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape),
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(palette.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                (displayName?.firstOrNull() ?: username?.firstOrNull() ?: 'ک')
+                                    .uppercaseChar().toString(),
+                                color = if (palette.isDark) Color(0xFF111827) else Color.White,
+                                fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -735,8 +827,8 @@ private fun HomeScreen(
                 ) {
                     Text("کلاس‌های من", color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     TextButton(onClick = { tab = HomeTab.Classes }) {
-                        Text("همه", color = indigo, fontWeight = FontWeight.Bold)
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = indigo, modifier = Modifier.size(18.dp))
+                        Text("همه", color = primary, fontWeight = FontWeight.Bold)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -768,9 +860,9 @@ private fun HomeScreen(
                 }
                 Spacer(Modifier.height(6.dp))
 
-                JoinCard(code = code, onCodeChange = { code = it }, onJoin = { onJoin(code) }, busy = busy, indigo = indigo, navy = navy, muted = muted, card = palette.card)
+                JoinCard(code = code, onCodeChange = { code = it }, onJoin = { onJoin(code) }, busy = busy, primary = primary, navy = navy, muted = muted, card = palette.card)
                 Spacer(Modifier.height(12.dp))
-                CreateCard(onCreate = onCreate, indigo = indigo, violet = violet, navy = navy, muted = muted, cardBg = palette.createCardBg)
+                CreateCard(onCreate = onCreate, primary = primary, primary2 = primary2, navy = navy, muted = muted, cardBg = palette.createCardBg)
                 if (error != null) {
                     Spacer(Modifier.height(12.dp))
                     Text(error, color = MaterialTheme.colorScheme.error)
@@ -823,9 +915,9 @@ private fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                JoinCard(code = code, onCodeChange = { code = it }, onJoin = { onJoin(code) }, busy = busy, indigo = indigo, navy = navy, muted = muted, card = palette.card)
+                JoinCard(code = code, onCodeChange = { code = it }, onJoin = { onJoin(code) }, busy = busy, primary = primary, navy = navy, muted = muted, card = palette.card)
                 Spacer(Modifier.height(12.dp))
-                CreateCard(onCreate = onCreate, indigo = indigo, violet = violet, navy = navy, muted = muted, cardBg = palette.createCardBg)
+                CreateCard(onCreate = onCreate, primary = primary, primary2 = primary2, navy = navy, muted = muted, cardBg = palette.createCardBg)
                 if (error != null) {
                     Spacer(Modifier.height(12.dp))
                     Text(error, color = MaterialTheme.colorScheme.error)
@@ -844,7 +936,7 @@ private fun HomeScreen(
                     .padding(bottom = 32.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.ChatBubble, contentDescription = null, tint = indigo)
+                    Icon(Icons.Filled.ChatBubble, contentDescription = null, tint = primary)
                     Spacer(Modifier.width(8.dp))
                     Text("پیام‌ها", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
@@ -871,7 +963,7 @@ private fun HomeScreen(
                     .padding(bottom = 32.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = indigo)
+                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = primary)
                     Spacer(Modifier.width(8.dp))
                     Text("اعلان‌ها", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
@@ -883,29 +975,95 @@ private fun HomeScreen(
 
     if (showProfile) {
         ModalBottomSheet(onDismissRequest = { showProfile = false }) {
+            var editName by remember { mutableStateOf(displayName ?: "") }
+            var editUser by remember { mutableStateOf(username ?: "") }
+            var savingProfile by remember { mutableStateOf(false) }
+            var profileMsg by remember { mutableStateOf<String?>(null) }
+
+            fun saveProfile() {
+                val tk = token
+                if (tk.isNullOrBlank()) {
+                    profileMsg = "نشست معتبر نیست — دوباره وارد شو"
+                    return
+                }
+                val newName = editName.trim()
+                val newUser = editUser.trim()
+                if (newName.isBlank()) {
+                    profileMsg = "نام نمایشی را بنویس"
+                    return
+                }
+                if (newUser.isBlank()) {
+                    profileMsg = "نام کاربری را بنویس"
+                    return
+                }
+                savingProfile = true
+                profileMsg = null
+                scope.launch {
+                    try {
+                        val updated = withContext(Dispatchers.IO) {
+                            AuthApi(prefs.serverUrl).updateProfile(
+                                tk,
+                                displayName = if (newName != (displayName ?: "")) newName else null,
+                                newUsername = if (newUser != (username ?: "")) newUser else null,
+                            )
+                        }
+                        onProfileSaved(updated.username, updated.displayName)
+                        profileMsg = "ذخیره شد"
+                    } catch (e: Exception) {
+                        profileMsg = e.message ?: "خطایی رخ داد"
+                    } finally {
+                        savingProfile = false
+                    }
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(indigo, violet))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        (displayName?.firstOrNull() ?: username?.firstOrNull() ?: 'ک')
-                            .uppercaseChar().toString(),
-                        color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                // عکس پروفایل — روی همین گوشی ذخیره می‌شود
+                if (avatarBitmap != null) {
+                    Image(
+                        bitmap = avatarBitmap!!.asImageBitmap(),
+                        contentDescription = "عکس پروفایل",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape),
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(palette.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            (displayName?.firstOrNull() ?: username?.firstOrNull() ?: 'ک')
+                                .uppercaseChar().toString(),
+                            color = if (palette.isDark) Color(0xFF111827) else Color.White,
+                            fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(displayName ?: "دوست عزیز", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("@${username ?: "—"}", color = muted, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { avatarPicker.launch("image/*") }) { Text("تغییر عکس") }
+                    if (avatarBitmap != null) {
+                        TextButton(onClick = {
+                            try {
+                                avatarFile(context).delete()
+                            } catch (e: Exception) {
+                            }
+                            avatarBitmap = null
+                        }) { Text("حذف عکس", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
                 if (isAdmin) {
                     Spacer(Modifier.height(8.dp))
                     Box(
@@ -920,6 +1078,71 @@ private fun HomeScreen(
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = editName,
+                    onValueChange = { editName = it; profileMsg = null },
+                    label = { Text("نام نمایشی") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = editUser,
+                    onValueChange = { editUser = it; profileMsg = null },
+                    label = { Text("نام کاربری (انگلیسی)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { saveProfile() },
+                    enabled = !savingProfile,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primary,
+                        contentColor = if (palette.isDark) Color(0xFF111827) else Color.White,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) { Text(if (savingProfile) "در حال ذخیره…" else "ذخیره‌ی مشخصات", fontWeight = FontWeight.Bold) }
+                if (profileMsg != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        profileMsg!!,
+                        color = if (profileMsg == "ذخیره شد") palette.primary else MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    "تم برنامه",
+                    color = navy,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    listOf(0 to "سیستم", 1 to "روشن", 2 to "تاریک").forEach { (mode, label) ->
+                        val selected = themeMode == mode
+                        Button(
+                            onClick = { onThemeModeChange(mode) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) palette.primary else Color.Transparent,
+                                contentColor = if (selected) (if (palette.isDark) Color(0xFF111827) else Color.White) else palette.text,
+                            ),
+                            border = if (selected) null else BorderStroke(1.dp, palette.muted.copy(alpha = 0.5f)),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = 10.dp),
+                        ) { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -947,13 +1170,18 @@ private fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(20.dp))
-                OutlinedButton(
+                Button(
                     onClick = onLogout,
-                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White,
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("خروج از حساب")
+                    Text("خروج از حساب", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1028,7 +1256,7 @@ private fun JoinCard(
     onCodeChange: (String) -> Unit,
     onJoin: () -> Unit,
     busy: Boolean,
-    indigo: Color,
+    primary: Color,
     navy: Color,
     muted: Color,
     card: Color,
@@ -1063,7 +1291,7 @@ private fun JoinCard(
                 onClick = onJoin,
                 enabled = !busy,
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = indigo),
+                colors = ButtonDefaults.buttonColors(containerColor = primary),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text("ورود به کلاس", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         }
@@ -1074,8 +1302,8 @@ private fun JoinCard(
 @Composable
 private fun CreateCard(
     onCreate: () -> Unit,
-    indigo: Color,
-    violet: Color,
+    primary: Color,
+    primary2: Color,
     navy: Color,
     muted: Color,
     cardBg: Color,
@@ -1094,7 +1322,7 @@ private fun CreateCard(
             Button(
                 onClick = onCreate,
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = violet),
+                colors = ButtonDefaults.buttonColors(containerColor = primary2),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text("ساختن کلاس جدید", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         }
